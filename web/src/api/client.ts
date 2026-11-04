@@ -368,6 +368,9 @@ export const api = {
   yoneticiFirma: (id: number) => istek<YoneticiFirmaKaydi>(`/api/yonetici/firmalar/${id}`),
   yoneticiFirmaKaydet: (id: number | null, f: YoneticiFirmaIstegi) =>
     istek<{ id: number; mesaj: string }>(id ? `/api/yonetici/firmalar/${id}` : '/api/yonetici/firmalar', { method: id ? 'PUT' : 'POST', body: JSON.stringify(f) }),
+  yoneticiRaporlari: () => istek<YoneticiRaporTanimi[]>('/api/yonetici/raporlar'),
+  yoneticiRapor: (kod: string, sorgu: URLSearchParams) =>
+    istek<{ kod: string; baslik: string; kolonlar: YoneticiRaporTanimi['kolonlar']; satirlar: Record<string, unknown>[] }>(`/api/yonetici/raporlar/${kod}?${sorgu}`),
   yoneticiFirmaSil: (id: number) => istek<{ mesaj: string }>(`/api/yonetici/firmalar/${id}`, { method: 'DELETE' }),
 }
 
@@ -450,3 +453,9 @@ export type AltKullaniciListesi = {
 }
 
 export type CihazProgrami = { kod: string; baslik: string; birim: string; min: number; durum: number; deger: number | null; bekliyor: boolean; tarih: string | null }
+
+export type YoneticiRaporTanimi = {
+  kod: string; baslik: string; aciklama: string; azamiGun: number
+  parametreler: { ad: string; baslik: string; tur: 'kullanici' | 'tarih' | 'secim'; secenekler: { deger: string; ad: string }[] | null; varsayilan: string | null }[]
+  kolonlar: { ad: string; baslik: string; tur: 'metin' | 'sayi' | 'tarih' | 'gun' }[]
+}

@@ -120,6 +120,12 @@ export const MENU: MenuMaddesi[] = [
       { id: 'y_araclar', ad: 'Araç Yönetimi', ikon: CarFront, yol: '/yonetici/araclar' },
       { id: 'y_kullanicilar', ad: 'Kullanıcı Yönetimi', ikon: Users, yol: '/yonetici/kullanicilar' },
       { id: 'y_firmalar', ad: 'Firma Yönetimi', ikon: Building2, yol: '/yonetici/firmalar' },
+      { id: 'y_abone', ad: 'Abone Durumu', ikon: CalendarDays, yol: '/yonetici/rapor/abone-durumu' },
+      { id: 'y_envanter', ad: 'Cihaz Eşleşme Raporu', ikon: Cpu, yol: '/yonetici/rapor/cihaz-eslesme' },
+      { id: 'y_log', ad: 'Kullanıcı Geçmişi', ikon: History, yol: '/yonetici/rapor/kullanici-gecmisi' },
+      { id: 'y_gsmgps', ad: 'GSM-GPS Zamanı Listesi', ikon: Clock, yol: '/yonetici/rapor/gsm-gps' },
+      { id: 'y_gpshata', ad: 'GPS Anten Hata Raporu', ikon: TriangleAlert, yol: '/yonetici/rapor/gps-anten' },
+      { id: 'y_firmadagilim', ad: 'Firma Dağılımı', ikon: BarChart3, yol: '/yonetici/rapor/firma-dagilimi' },
     ],
   },
 ]

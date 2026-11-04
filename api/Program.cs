@@ -122,6 +122,7 @@ app.MapAltKullanici();
 app.MapCihaz();
 app.MapYonetici();
 app.MapYoneticiKullanici();
+app.MapYoneticiRapor();
 
 // ---------------------------------------------------------------------------
 // Arayüzün API ile birlikte sunulması (isteğe bağlı)

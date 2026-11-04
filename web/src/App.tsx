@@ -28,6 +28,7 @@ import AkilliBlokaj from './pages/AkilliBlokaj.tsx'
 import YoneticiAraclar from './pages/YoneticiAraclar.tsx'
 import YoneticiKullanicilar from './pages/YoneticiKullanicilar.tsx'
 import YoneticiFirmalar from './pages/YoneticiFirmalar.tsx'
+import YoneticiRapor from './pages/YoneticiRapor.tsx'
 
 export default function App() {
   return (
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="yonetici/araclar" element={<YoneticiAraclar />} />
         <Route path="yonetici/kullanicilar" element={<YoneticiKullanicilar />} />
         <Route path="yonetici/firmalar" element={<YoneticiFirmalar />} />
+        <Route path="yonetici/rapor/:kod" element={<YoneticiRapor />} />
         <Route path="yapim/:id" element={<YapimAsamasinda />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
