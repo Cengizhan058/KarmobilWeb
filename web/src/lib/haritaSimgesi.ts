@@ -5,15 +5,16 @@ import { useSyncExternalStore } from 'react'
 export type HaritaSimgesi = 'durum' | 'arac'
 
 export const SIMGELER: { deger: HaritaSimgesi; ad: string }[] = [
-  { deger: 'durum', ad: 'Durum işareti' },
   { deger: 'arac', ad: 'Araç ikonu' },
+  { deger: 'durum', ad: 'Durum işareti' },
 ]
 
 const ANAHTAR = 'km-harita-simgesi'
 const dinleyiciler = new Set<() => void>()
 
 function oku(): HaritaSimgesi {
-  try { return localStorage.getItem(ANAHTAR) === 'arac' ? 'arac' : 'durum' } catch { return 'durum' }
+  // Varsayılan araç ikonu: Araç Yönetimi'nde seçilen ikon doğrudan haritada görünsün.
+  try { return localStorage.getItem(ANAHTAR) === 'durum' ? 'durum' : 'arac' } catch { return 'arac' }
 }
 
 let deger = oku()
