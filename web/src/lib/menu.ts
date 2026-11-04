@@ -120,6 +120,7 @@ export const MENU: MenuMaddesi[] = [
       { id: 'y_araclar', ad: 'Araç Yönetimi', ikon: CarFront, yol: '/yonetici/araclar' },
       { id: 'y_kullanicilar', ad: 'Kullanıcı Yönetimi', ikon: Users, yol: '/yonetici/kullanicilar' },
       { id: 'y_firmalar', ad: 'Firma Yönetimi', ikon: Building2, yol: '/yonetici/firmalar' },
+      { id: 'y_abonelik', ad: 'Toplu Abonelik İşlemleri', ikon: CalendarDays, goster: k => k.yoneticiYetkileri.includes('CA'), yol: '/yonetici/abonelik' },
       { id: 'y_abone', ad: 'Abone Durumu', ikon: CalendarDays, yol: '/yonetici/rapor/abone-durumu' },
       { id: 'y_envanter', ad: 'Cihaz Eşleşme Raporu', ikon: Cpu, yol: '/yonetici/rapor/cihaz-eslesme' },
       { id: 'y_log', ad: 'Kullanıcı Geçmişi', ikon: History, yol: '/yonetici/rapor/kullanici-gecmisi' },

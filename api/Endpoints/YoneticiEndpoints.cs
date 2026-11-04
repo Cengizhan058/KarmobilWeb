@@ -161,6 +161,48 @@ public static class YoneticiEndpoints
         INSERT INTO userclients (USERID, CLIENTID) SELECT ID, @hedef FROM users WHERE USERLEVEL <> 'a' AND ID IN ({0});
         """;
 
+    // Araç bilgisi taşı (eski admins/aracTasi.asp, yetki CC): cihaz değişiminde kaynak kaydın araç bilgileri, abonelik ve kullanıcı
+    // atamaları hedef kayda (genelde stoktaki yeni cihaz) kopyalanır; CIHAZID'lere ve cihaza bağlı ayarlara (alarm, komut) dokunulmaz.
+    // Eskiden farklı: hedef araç kaynağın gruplarına da eklenir; istenirse kaynak kayıt stoğa alınır (kullanıcı ve grup bağları kaldırılır),
+    // böylece kullanıcılar aynı plakayı iki kez görmez. SIM kart da taşındıysa GSM kopyalanır.
+    private const string AracTasi = $"""
+        SET XACT_ABORT ON;
+        BEGIN TRAN;
+        IF @id = @hedef OR NOT EXISTS (SELECT 1 FROM clients WHERE ID = @id) OR NOT EXISTS (SELECT 1 FROM clients WHERE ID = @hedef)
+            BEGIN ROLLBACK; SELECT 0; RETURN; END
+        UPDATE h SET PLAKA = k.PLAKA, ARACSAHIBI = k.ARACSAHIBI, ARACCINSI = k.ARACCINSI, ARACMARKASI = k.ARACMARKASI, ARACTIPI = k.ARACTIPI,
+               SOFOR = k.SOFOR, EHLIYETNO = k.EHLIYETNO, ICON = k.ICON, DVRIPNO = k.DVRIPNO,
+               MTARIH1 = k.MTARIH1, MTARIH2 = k.MTARIH2, STARIH1 = k.STARIH1, STARIH2 = k.STARIH2,
+               KTARIH1 = k.KTARIH1, KTARIH2 = k.KTARIH2, ETARIH1 = k.ETARIH1, ETARIH2 = k.ETARIH2,
+               STATUS = k.STATUS, SERVER1 = k.SERVER1, SERVER2 = k.SERVER2, DURUMACIKLAMA = k.DURUMACIKLAMA, PTS = k.PTS, FMS = k.FMS,
+               GSM = CASE WHEN @gsm = 1 THEN k.GSM ELSE h.GSM END
+        FROM clients h JOIN clients k ON k.ID = @id WHERE h.ID = @hedef;
+        DELETE FROM userclients WHERE CLIENTID = @hedef;
+        INSERT INTO userclients (USERID, CLIENTID) SELECT USERID, @hedef FROM userclients WHERE CLIENTID = @id;
+        INSERT INTO groupmembers (GROUPID, CLIENTID) SELECT g.GROUPID, @hedef FROM groupmembers g
+            WHERE g.CLIENTID = @id AND NOT EXISTS (SELECT 1 FROM groupmembers x WHERE x.GROUPID = g.GROUPID AND x.CLIENTID = @hedef);
+        IF @stok = 1
+        BEGIN
+            DELETE FROM userclients WHERE CLIENTID = @id;
+            DELETE FROM groupmembers WHERE CLIENTID = @id;
+        END
+        {LogSql}
+        COMMIT;
+        SELECT 1;
+        """;
+
+    // Toplu abonelik işlemleri (eski admins/abonelik_islemleri.asp, yetki CA). {0} araç parametreleri.
+    private const string TopluAbonelik = $"""
+        UPDATE clients SET STATUS = @abone, SERVER1 = @srv1, SERVER2 = @srv2 WHERE ID IN (/*ARACLAR*/);
+        DECLARE @adet int = @@ROWCOUNT;
+        SET @log = @log + CAST(@adet AS varchar(12)) + ' arac';
+        {LogSql}
+        SELECT @adet;
+        """;
+
+    public sealed record TasimaIstegi(int HedefId, bool Gsm, bool EskiyiStogaAl);
+    public sealed record TopluAbonelikIstegi(int[]? Araclar, bool Abone, string? Aktivasyon, string? HizmetBitis);
+
     private const string VekilHedef = "SELECT ID, USERNAME, YACT, USERLEVEL FROM users WITH (NOLOCK) WHERE ID = @id";
 
     private static readonly Regex CihazBicimi = new(@"^[0-9A-Za-z_\-]{3,64}$", RegexOptions.Compiled);
@@ -267,6 +309,34 @@ public static class YoneticiEndpoints
             var p = new Dictionary<string, object?> { ["id"] = id, ["kullaniciId"] = k.Id, ["ip"] = Ip(h), ["log"] = $"{k.KullaniciAdi} --> /yonetici/araclar/{id} sil" };
             return await db.TekDegerAsync<int>(AracSil, p, ct) == 1
                 ? Results.Ok(new { mesaj = "Araç kaydı silindi." }) : Results.NotFound(new { error = "Araç bulunamadı." });
+        }));
+
+        g.MapPost("/araclar/{id:int}/tasi", (int id, TasimaIstegi istek, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => Yetkili(h, o, ct, "CC", async k =>
+        {
+            var p = new Dictionary<string, object?>
+            {
+                ["id"] = id, ["hedef"] = istek.HedefId, ["gsm"] = istek.Gsm ? 1 : 0, ["stok"] = istek.EskiyiStogaAl ? 1 : 0,
+                ["kullaniciId"] = k.Id, ["ip"] = Ip(h), ["log"] = $"{k.KullaniciAdi} --> /yonetici/araclar/{id} tasi {istek.HedefId}",
+            };
+            return await db.TekDegerAsync<int>(AracTasi, p, ct) == 1
+                ? Results.Ok(new { id = istek.HedefId, mesaj = "Araç bilgileri ve kullanıcı atamaları hedef kayda taşındı." })
+                : Hata("Kaynak ve hedef farklı, kayıtlı iki araç olmalı.");
+        }));
+
+        g.MapPut("/abonelik", (TopluAbonelikIstegi istek, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => Yetkili(h, o, ct, "CA", async k =>
+        {
+            var liste = (istek.Araclar ?? []).Where(x => x > 0).Distinct().Take(2000).ToArray();
+            if (liste.Length == 0) return Hata("Araç seçiniz.");
+            if (Tarih(istek.Aktivasyon) is not { } srv1 || Tarih(istek.HizmetBitis) is not { } srv2) return Hata("Aktivasyon ve hizmet bitiş tarihlerini giriniz.");
+            if (srv2 < srv1) return Hata("Hizmet bitişi aktivasyon tarihinden önce olamaz.");
+            var p = new Dictionary<string, object?>
+            {
+                ["abone"] = istek.Abone ? 1 : 0, ["srv1"] = srv1, ["srv2"] = srv2,
+                ["kullaniciId"] = k.Id, ["ip"] = Ip(h), ["log"] = $"{k.KullaniciAdi} --> /yonetici/abonelik ",
+            };
+            for (var i = 0; i < liste.Length; i++) p["c" + i] = liste[i];
+            var adet = await db.TekDegerAsync<int>(TopluAbonelik.Replace("/*ARACLAR*/", string.Join(",", liste.Select((_, i) => "@c" + i))), p, ct);
+            return Results.Ok(new { mesaj = $"{adet} aracın abonelik bilgileri güncellendi." });
         }));
 
         // Kullanıcı olarak giriş (eski admins/logins.asp): eskisi users.SESSION_ID'yi değiştirip kullanıcının açık oturumunu

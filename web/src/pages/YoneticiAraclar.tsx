@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { CarFront, LogIn, Plus, Save, Search, Trash2 } from 'lucide-react'
+import { ArrowRightLeft, CarFront, LogIn, Plus, Save, Search, Trash2 } from 'lucide-react'
 import {
   api, auth, type YoneticiAracIstegi, type YoneticiAracKaydi, type YoneticiAracSatiri, type YoneticiKullaniciOzeti,
 } from '../api/client.ts'
@@ -261,6 +261,11 @@ export default function YoneticiAraclar() {
               </div>
             </form>
           )}
+          {form?.id && yetki('CC') && (
+            <TasimaPaneli kaynak={form} onTasindi={async (hedef, m) => {
+              setMesaj({ tur: 'ok', metin: m }); await listeyiYukle(); setParams({ arac: String(hedef) })
+            }} onHata={m => setMesaj({ tur: 'hata', metin: m })} />
+          )}
         </div>
       </section>
     </div>
@@ -276,5 +281,42 @@ function Girdi({ baslik, deger, uz, zorunlu, onDegis }: { baslik: string; deger:
     <label className="alan"><span>{baslik}</span>
       <input className="secim" value={deger ?? ''} maxLength={uz} required={zorunlu} onChange={e => onDegis(e.target.value)} />
     </label>
+  )
+}
+
+/** Araç bilgisi taşı (eski aracTasi.asp): cihaz değişiminde bu kaydın araç bilgileri ve kullanıcıları stoktaki yeni cihaz kaydına. */
+function TasimaPaneli({ kaynak, onTasindi, onHata }: { kaynak: Form; onTasindi: (hedef: number, mesaj: string) => void; onHata: (m: string) => void }) {
+  const [stok, setStok] = useState<YoneticiAracSatiri[] | null>(null)
+  const [hedef, setHedef] = useState('')
+  const [gsm, setGsm] = useState(false)
+  const [stogaAl, setStogaAl] = useState(true)
+  const [mesgul, setMesgul] = useState(false)
+
+  const ac = () => { if (!stok) api.yoneticiAraclari(-9).then(setStok).catch(e => onHata(e.message)) }
+
+  const tasi = async () => {
+    const h = stok?.find(a => a.id === Number(hedef))
+    if (!h) return
+    if (!confirm(`${kaynak.plaka || kaynak.cihazId} kaydının araç bilgileri, abonelik ve kullanıcı atamaları ${h.cihazId} cihaz kaydına taşınacak.`
+      + (stogaAl ? ' Bu kayıt stoğa alınacak (kullanıcılar artık görmez).' : '') + ' Onaylıyor musunuz?')) return
+    setMesgul(true)
+    try { const r = await api.yoneticiAracTasi(kaynak.id!, { hedefId: h.id, gsm, eskiyiStogaAl: stogaAl }); onTasindi(h.id, r.mesaj) }
+    catch (e) { onHata((e as Error).message) } finally { setMesgul(false) }
+  }
+
+  return (
+    <details className="tasima" onToggle={e => (e.currentTarget.open ? ac() : undefined)}>
+      <summary><ArrowRightLeft size={15} />Araç bilgisini başka cihaza taşı (cihaz değişimi)</summary>
+      <p className="kucuk-not">Plaka, araç bilgileri, belge tarihleri, abonelik ve kullanıcı/grup atamaları seçilen stok kaydına kopyalanır. Cihaz ID'leri ve cihaza bağlı alarm/komut ayarları değişmez; eski konum geçmişi bu kayıtta kalır.</p>
+      <div className="grup-arac-ust">
+        <select className="secim" value={hedef} onChange={e => setHedef(e.target.value)}>
+          <option value="">{stok ? `Hedef cihaz (stokta ${stok.length})` : 'Yükleniyor…'}</option>
+          {stok?.filter(a => a.id !== kaynak.id).map(a => <option key={a.id} value={a.id}>{a.cihazId}{a.plaka ? ` · ${a.plaka}` : ''} (no {a.id})</option>)}
+        </select>
+        <label className="onay-satir"><input type="checkbox" checked={gsm} onChange={e => setGsm(e.target.checked)} />SIM kart da taşındı (GSM no kopyalansın)</label>
+        <label className="onay-satir"><input type="checkbox" checked={stogaAl} onChange={e => setStogaAl(e.target.checked)} />Bu kaydı stoğa al</label>
+        <button type="button" className="ikincil-dugme" disabled={!hedef || mesgul} onClick={tasi}><ArrowRightLeft size={15} />Taşı</button>
+      </div>
+    </details>
   )
 }

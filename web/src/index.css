@@ -730,3 +730,7 @@ textarea.secim { height: auto; padding: 8px 10px; resize: vertical; }
 .bolge-secimi summary { cursor: pointer; color: var(--vurgu); }
 .bolge-secimi > div { max-height: 180px; overflow-y: auto; padding: 6px 0; }
 .sifre-kart { max-width: 380px; }
+
+.tasima { margin-top: 18px; padding: 10px 14px; border: 1px dashed var(--cizgi); border-radius: 8px; }
+.tasima summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; }
+.uyari-metin { color: #c92a2a; }

@@ -29,6 +29,7 @@ import YoneticiAraclar from './pages/YoneticiAraclar.tsx'
 import YoneticiKullanicilar from './pages/YoneticiKullanicilar.tsx'
 import YoneticiFirmalar from './pages/YoneticiFirmalar.tsx'
 import YoneticiRapor from './pages/YoneticiRapor.tsx'
+import YoneticiAbonelik from './pages/YoneticiAbonelik.tsx'
 
 export default function App() {
   return (
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="yonetici/kullanicilar" element={<YoneticiKullanicilar />} />
         <Route path="yonetici/firmalar" element={<YoneticiFirmalar />} />
         <Route path="yonetici/rapor/:kod" element={<YoneticiRapor />} />
+        <Route path="yonetici/abonelik" element={<YoneticiAbonelik />} />
         <Route path="yapim/:id" element={<YapimAsamasinda />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

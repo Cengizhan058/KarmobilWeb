@@ -357,6 +357,10 @@ export const api = {
   yoneticiAraci: (id: number) => istek<YoneticiAracKaydi>(`/api/yonetici/araclar/${id}`),
   yoneticiAracKaydet: (id: number | null, k: YoneticiAracIstegi) =>
     istek<{ id: number | null; mesaj: string }>(id ? `/api/yonetici/araclar/${id}` : '/api/yonetici/araclar', { method: id ? 'PUT' : 'POST', body: JSON.stringify(k) }),
+  yoneticiAracTasi: (id: number, t: { hedefId: number; gsm: boolean; eskiyiStogaAl: boolean }) =>
+    istek<{ id: number; mesaj: string }>(`/api/yonetici/araclar/${id}/tasi`, { method: 'POST', body: JSON.stringify(t) }),
+  topluAbonelik: (a: { araclar: number[]; abone: boolean; aktivasyon: string; hizmetBitis: string }) =>
+    istek<{ mesaj: string }>('/api/yonetici/abonelik', { method: 'PUT', body: JSON.stringify(a) }),
   yoneticiAracSil: (id: number) => istek<{ mesaj: string }>(`/api/yonetici/araclar/${id}`, { method: 'DELETE' }),
   kullaniciOlarakGir: (id: number) => istek<{ token: string }>(`/api/yonetici/kullanici-girisi/${id}`, { method: 'POST' }),
   yoneticiKullaniciListesi: () => istek<YoneticiKullaniciSatiri[]>('/api/yonetici/kullanicilar'),
