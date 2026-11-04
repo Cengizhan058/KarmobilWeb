@@ -175,7 +175,9 @@ public static class AracEndpoints
             Dvr: !string.IsNullOrEmpty(dvr) && dvr != "1.1.1.1",
             MotorBlokeli: (s["MOTOR"]?.ToString() ?? "0").Trim() == "1",
             GunlukKm: Ondalik(s["GUNLUK_KM"]),
-            KadranKm: Ondalik(s["KADRAN_KM"]));
+            KadranKm: Ondalik(s["KADRAN_KM"]),
+            // Araç Yönetimi'nde seçilen harita ikonu (clients.ICON → icons.ICONNO, /arac-ico/b-N.png).
+            Ikon: s["ICON"] is null ? 1 : Tam(s["ICON"]));
     }
 
     // _jsondata.asp CONNTYPE kuralı: ilk harf + (APN / INT).

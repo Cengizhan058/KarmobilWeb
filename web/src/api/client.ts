@@ -75,6 +75,8 @@ export type AracKonum = {
   motorBlokeli: boolean
   gunlukKm: number | null
   kadranKm: number | null
+  /** Araç Yönetimi'nde seçilen harita ikonu (clients.ICON, /arac-ico/b-N.png) */
+  ikon: number
 }
 
 export type Grup = { id: number; ad: string; ustId: number | null }

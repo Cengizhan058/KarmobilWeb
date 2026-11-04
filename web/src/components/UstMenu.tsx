@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Check, ChevronDown, LogOut, UserCog } from 'lucide-react'
 import { api, auth, type GorunumAyari, type OturumKullanici } from '../api/client.ts'
 import { gorunurMenu, type MenuMaddesi } from '../lib/menu.ts'
+import { haritaSimgesiAyarla, SIMGELER, useHaritaSimgesi } from '../lib/haritaSimgesi.ts'
 import TemaSecici from './TemaSecici.tsx'
 import { MESAJ_OLAYI } from '../pages/Mesajlar.tsx'
 
@@ -13,6 +14,7 @@ export default function UstMenu({ kullanici, onGorunum }: { kullanici: OturumKul
   const [acikId, setAcikId] = useState<string | null>(null)
   const cubuk = useRef<HTMLElement>(null)
   const menu = gorunurMenu(kullanici)
+  const simge = useHaritaSimgesi()
   // Okunmamış mesaj sayısı (eski site konum yenilemesinde MESAJSAY ile alıyordu): açılışta, 5 dakikada bir ve mesaj okununca.
   const [okunmamis, setOkunmamis] = useState(0)
   useEffect(() => {
@@ -86,6 +88,16 @@ export default function UstMenu({ kullanici, onGorunum }: { kullanici: OturumKul
                         {ETIKETLER.map((e, i) => (
                           <button key={e} className="alt-madde secenek" onClick={() => onGorunum({ etiket: i })}>
                             <span className={'radyo' + (kullanici.etiket === i ? ' secili' : '')} />{e}
+                          </button>
+                        ))}
+                      </div>
+                    )
+                    if (a.ayar === 'simge') return (
+                      <div key={a.id} className="alt-grup">
+                        <div className="alt-grup-baslik"><AltIkon size={16} />{a.ad}</div>
+                        {SIMGELER.map(s => (
+                          <button key={s.deger} className="alt-madde secenek" onClick={() => haritaSimgesiAyarla(s.deger)}>
+                            <span className={'radyo' + (simge === s.deger ? ' secili' : '')} />{s.ad}
                           </button>
                         ))}
                       </div>

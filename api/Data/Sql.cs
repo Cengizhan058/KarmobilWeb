@@ -54,7 +54,7 @@ public static class Sql
                c.SKTARIH AS GPS_TARIH, c.KONTROLTARIH AS SINYAL_TARIH,
                DATEDIFF(hour, c.KONTROLTARIH, GETDATE()) AS SINYAL_YASI_SAAT,
                c.SKKONUM AS ADRES, c.SKRAPORKODU AS RAPOR_KODU, c.SKALARM AS ALARM,
-               c.DVRIPNO, c.MOTOR,
+               c.DVRIPNO, c.MOTOR, c.ICON,
                dbo.kadranKm(c.CIHAZID) AS KADRAN_KM, dbo.gunlukMesafe(c.CIHAZID) AS GUNLUK_KM
         FROM clients c WITH (NOLOCK)
         WHERE {KullaniciAraclari}

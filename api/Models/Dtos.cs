@@ -27,7 +27,8 @@ public sealed record AracKonumDto(
     bool Dvr,
     bool MotorBlokeli,
     double? GunlukKm,
-    double? KadranKm);
+    double? KadranKm,
+    int Ikon);
 
 public sealed record AracDetayDto(
     int Id,

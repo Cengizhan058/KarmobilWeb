@@ -4,6 +4,7 @@ import L from 'leaflet'
 import Supercluster from 'supercluster'
 import type { AracKonum } from '../api/client.ts'
 import { DURUMLAR } from '../lib/arac.ts'
+import { useHaritaSimgesi, type HaritaSimgesi } from '../lib/haritaSimgesi.ts'
 
 type Props = {
   araclar: AracKonum[]
@@ -25,15 +26,30 @@ function etiketMetni(a: AracKonum, etiket: number): string {
   }
 }
 
-function aracIkonu(a: AracKonum, secili: boolean, etiket: number) {
+// public/arac-ico altındaki ikon sayısı (icons tablosu); dışındaki değerler 1 numaralı ikona düşer.
+const IKON_SAYISI = 8
+// 1 ve 6 numaralı resimler 65x56 tuvalin ortasında ~24 px; bunlar doğal boyutta kırpılarak, diğerleri ölçeklenerek çizilir.
+const GENIS_TUVAL = new Set([1, 6])
+const yonOku = (yon: number, boyut: number, renk: string) =>
+  `<svg viewBox="0 0 24 24" width="${boyut}" height="${boyut}" style="transform:rotate(${yon}deg)"><path d="M12 2 L20 21 L12 16 L4 21 Z" fill="${renk}"/></svg>`
+
+function aracIkonu(a: AracKonum, secili: boolean, etiket: number, simge: HaritaSimgesi) {
   const renk = DURUMLAR[a.durum].renk
-  // Hareketli araçta yön oku, diğerlerinde nokta.
-  const isaret = a.durum === 'Hareketli'
-    ? `<svg viewBox="0 0 24 24" width="16" height="16" style="transform:rotate(${a.yon}deg)"><path d="M12 2 L20 21 L12 16 L4 21 Z" fill="#fff"/></svg>`
-    : '<span class="ic-nokta"></span>'
+  const hareketli = a.durum === 'Hareketli'
+  let daire: string
+  if (simge === 'arac') {
+    // Araç ikonu beyaz zeminde, çerçeve durum renginde; hareketlide köşede yön oku.
+    const no = a.ikon >= 1 && a.ikon <= IKON_SAYISI ? a.ikon : 1
+    const ok = hareketli ? `<span class="isaret-yon" style="background:${renk}">${yonOku(a.yon, 10, '#fff')}</span>` : ''
+    const resim = `<img src="/arac-ico/b-${no}.png" alt=""${GENIS_TUVAL.has(no) ? ' class="tuval"' : ''} />`
+    daire = `<div class="isaret-daire ikonlu" style="border-color:${renk}"><span class="isaret-resim">${resim}</span>${ok}</div>`
+  } else {
+    // Hareketli araçta yön oku, diğerlerinde nokta.
+    daire = `<div class="isaret-daire" style="background:${renk}">${hareketli ? yonOku(a.yon, 16, '#fff') : '<span class="ic-nokta"></span>'}</div>`
+  }
   return L.divIcon({
     className: 'arac-isaret' + (secili ? ' secili' : ''),
-    html: `<div class="isaret-daire" style="background:${renk}">${isaret}</div><div class="isaret-plaka">${kacis(etiketMetni(a, etiket))}</div>`,
+    html: `${daire}<div class="isaret-plaka">${kacis(etiketMetni(a, etiket))}</div>`,
     iconSize: [0, 0],
     iconAnchor: [0, 0],
   })
@@ -52,6 +68,7 @@ type Nokta = Supercluster.PointFeature<{ id: number }>
 
 export default function AracKatmani({ araclar, grupla, etiket, seciliId, onSec }: Props) {
   const map = useMap()
+  const simge = useHaritaSimgesi()
   const [gorus, setGorus] = useState(0)
 
   // Harita kaydırılınca/yakınlaşınca kümeler yeniden hesaplansın.
@@ -65,7 +82,7 @@ export default function AracKatmani({ araclar, grupla, etiket, seciliId, onSec }
     <Marker
       key={a.id}
       position={[a.lat!, a.lon!]}
-      icon={aracIkonu(a, a.id === seciliId, etiket)}
+      icon={aracIkonu(a, a.id === seciliId, etiket, simge)}
       zIndexOffset={a.id === seciliId ? 1000 : 0}
       eventHandlers={{ click: () => onSec(a) }}
     />

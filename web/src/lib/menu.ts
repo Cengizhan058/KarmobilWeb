@@ -17,7 +17,7 @@ export type MenuMaddesi = {
   ikon: LucideIcon
   yol?: string
   /** Gezinme yerine görünüm ayarı (Görünüm menüsü): onay kutusu ya da etiket seçimi. */
-  ayar?: 'grupla' | 'arizali' | 'etiket'
+  ayar?: 'grupla' | 'arizali' | 'etiket' | 'simge'
   goster?: (k: OturumKullanici) => boolean
   alt?: MenuMaddesi[]
 }
@@ -95,6 +95,7 @@ export const MENU: MenuMaddesi[] = [
       { id: 'arac_grupla', ad: 'Araçları haritada grupla', ikon: Layers, ayar: 'grupla' },
       { id: 'arizali_gosterme', ad: 'Arızalı araçları gösterme (72 sa+ sinyalsiz)', ikon: TriangleAlert, ayar: 'arizali' },
       { id: 'client_view', ad: 'Araç etiketi', ikon: Tag, ayar: 'etiket' },
+      { id: 'harita_simgesi', ad: 'Harita simgesi', ikon: MapPin, ayar: 'simge' },
     ],
   },
   {
