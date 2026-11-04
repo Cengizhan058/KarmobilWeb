@@ -1,6 +1,7 @@
 // API istemcisi. Arayüz ve API aynı adresten sunulur (geliştirmede Vite proxy'si).
 
 const TOKEN_ANAHTARI = 'km-token'
+const YONETICI_TOKEN_ANAHTARI = 'km-yonetici-token'
 
 export type HaritaSiniri = { x1: number; y1: number; x2: number; y2: number }
 
@@ -29,6 +30,10 @@ export type OturumKullanici = {
   /** Gider takibi açık (clients.FMS = 1) aracı var mı */
   giderYonetimi: boolean
   dvrVar: boolean
+  /** Yönetici paneli yetki kodları (users.ADMINRIGHTS; yalnız seviye 'a'). */
+  yoneticiYetkileri: string[]
+  /** Yönetici "kullanıcı olarak giriş" yaptıysa yöneticinin kullanıcı adı. */
+  vekilYonetici: string | null
 }
 
 export type GorunumAyari = Partial<Pick<OturumKullanici, 'etiket' | 'araclariGrupla' | 'arizalilariGizle'>>
@@ -211,7 +216,25 @@ export const auth = {
     try { localStorage.setItem(TOKEN_ANAHTARI, token) } catch { /* özel pencere vb. */ }
   },
   cikis: () => {
-    try { localStorage.removeItem(TOKEN_ANAHTARI) } catch { /* yok say */ }
+    try { localStorage.removeItem(TOKEN_ANAHTARI); localStorage.removeItem(YONETICI_TOKEN_ANAHTARI) } catch { /* yok say */ }
+  },
+  /** Kullanıcı olarak giriş: yönetici jetonu saklanır, kullanıcı jetonu etkin olur. */
+  vekilGir: (token: string) => {
+    try {
+      const yonetici = localStorage.getItem(TOKEN_ANAHTARI)
+      if (yonetici) localStorage.setItem(YONETICI_TOKEN_ANAHTARI, yonetici)
+      localStorage.setItem(TOKEN_ANAHTARI, token)
+    } catch { /* yok say */ }
+  },
+  /** Yönetici jetonuna döner; saklı jeton yoksa (süresi dolmuş vb.) false. */
+  yoneticiyeDon: (): boolean => {
+    try {
+      const yonetici = localStorage.getItem(YONETICI_TOKEN_ANAHTARI)
+      localStorage.removeItem(YONETICI_TOKEN_ANAHTARI)
+      if (!yonetici) { localStorage.removeItem(TOKEN_ANAHTARI); return false }
+      localStorage.setItem(TOKEN_ANAHTARI, yonetici)
+      return true
+    } catch { return false }
   },
 }
 
@@ -328,6 +351,34 @@ export const api = {
   rfidKaydet: (id: number, k: { adSoyad: string; ehliyetNo: string; gsmNo: string }) => istek<{ mesaj: string }>(`/api/ayarlar/rfid/${id}`, { method: 'PUT', body: JSON.stringify(k) }),
   // Gerçek cihaza komut gönderir (cihazkomut tablosuna SK yazılır).
   anlikKonumIste: (id: number) => istek<{ mesaj: string }>(`/api/araclar/${id}/anlik-konum`, { method: 'POST' }),
+  // Yönetici paneli
+  yoneticiKullanicilari: () => istek<YoneticiKullaniciOzeti[]>('/api/yonetici/kullanicilar-ozet'),
+  yoneticiAraclari: (kullanici?: number | null) => istek<YoneticiAracSatiri[]>('/api/yonetici/araclar' + (kullanici ? `?kullanici=${kullanici}` : '')),
+  yoneticiAraci: (id: number) => istek<YoneticiAracKaydi>(`/api/yonetici/araclar/${id}`),
+  yoneticiAracKaydet: (id: number | null, k: YoneticiAracIstegi) =>
+    istek<{ id: number | null; mesaj: string }>(id ? `/api/yonetici/araclar/${id}` : '/api/yonetici/araclar', { method: id ? 'PUT' : 'POST', body: JSON.stringify(k) }),
+  yoneticiAracSil: (id: number) => istek<{ mesaj: string }>(`/api/yonetici/araclar/${id}`, { method: 'DELETE' }),
+  kullaniciOlarakGir: (id: number) => istek<{ token: string }>(`/api/yonetici/kullanici-girisi/${id}`, { method: 'POST' }),
+}
+
+export type YoneticiKullaniciOzeti = { id: number; kullaniciAdi: string; firma: string | null; ana: boolean; aktif: boolean }
+export type YoneticiAracSatiri = {
+  id: number; cihazId: string; plaka: string | null; abone: boolean; gsm: string | null; imei: string | null
+  hizmetBitis: string | null; sonSinyal: string | null; kullaniciSayisi: number
+}
+/** Yönetici araç formu. Tarihler yyyy-MM-dd. aboneligiUygula: hizmet tarihleri bu kullanıcının tüm araçlarına da yazılır. */
+export type YoneticiAracIstegi = {
+  cihazId: string; gsm: string | null; imei: string | null; dvrAdresi: string | null
+  plaka: string | null; aracSahibi: string | null; aracCinsi: string | null; aracMarkasi: string | null; aracTipi: string | null
+  surucu: string | null; aciklama: string | null; ikon: number
+  muayene1: string | null; muayene2: string | null; sigorta1: string | null; sigorta2: string | null
+  kasko1: string | null; kasko2: string | null; egzoz1: string | null; egzoz2: string | null
+  abone: boolean; aktivasyon: string | null; hizmetBitis: string | null; durumAciklama: string | null; aboneligiUygula: number | null
+  pts: boolean; fms: boolean; motorBlokaj: boolean; kullanicilar: number[]
+}
+export type YoneticiAracKaydi = Omit<YoneticiAracIstegi, 'kullanicilar' | 'aboneligiUygula'> & {
+  id: number; cihazTipi: string | null; motor: number; kayitTarihi: string | null; ilkSinyal: string | null; sonSinyal: string | null
+  kullanicilar: { id: number; kullaniciAdi: string; firma: string | null; ana: boolean }[]
 }
 
 export type GostergeSirasi = { id: number; plaka: string; deger: number }

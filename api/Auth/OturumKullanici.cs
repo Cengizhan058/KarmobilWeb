@@ -31,6 +31,11 @@ public sealed record OturumKullanici(
     // Etiket: 0 plaka, 1 cihaz ID, 2 sürücü, 3 hız.
     int Etiket,
     bool AraclariGrupla,
-    bool ArizalilariGizle);
+    bool ArizalilariGizle,
+    // Yönetici paneli yetki kodları (users.ADMINRIGHTS, yalnız USERLEVEL 'a'): CE/CD/CS araç ekle/düzenle/sil, CA abonelik,
+    // CK araca kullanıcı atama, PRO PTS/FMS, HE/HD/HS kullanıcı, FE/FD/FS firma, YY yönetici yetkileri vb. (eski admins/AdminAyar.asp).
+    IReadOnlyList<string> YoneticiYetkileri,
+    // Yönetici "kullanıcı olarak giriş" yaptıysa yöneticinin kullanıcı adı (arayüzde "yöneticiye dön" şeridi için).
+    string? VekilYonetici);
 
 public sealed record HaritaSiniri(double X1, double Y1, double X2, double Y2);

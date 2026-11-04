@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, ChevronDown, LogOut } from 'lucide-react'
+import { Check, ChevronDown, LogOut, UserCog } from 'lucide-react'
 import { api, auth, type GorunumAyari, type OturumKullanici } from '../api/client.ts'
 import { gorunurMenu, type MenuMaddesi } from '../lib/menu.ts'
 import TemaSecici from './TemaSecici.tsx'
@@ -41,6 +41,11 @@ export default function UstMenu({ kullanici, onGorunum }: { kullanici: OturumKul
   const cikis = () => {
     auth.cikis()
     navigate('/giris', { replace: true })
+  }
+
+  // Kullanıcı olarak girişten dönüş: saklı yönetici jetonu geri yüklenir, sayfa yönetici oturumuyla yeniden açılır.
+  const yoneticiyeDon = () => {
+    location.assign(auth.yoneticiyeDon() ? '/yonetici/araclar' : '/giris')
   }
 
   // ADI_SOYADI çoğu kayıtta boş ya da "-"; o durumda kullanıcı adı gösterilir.
@@ -109,6 +114,11 @@ export default function UstMenu({ kullanici, onGorunum }: { kullanici: OturumKul
       </nav>
 
       <div className="ust-kullanici">
+        {kullanici.vekilYonetici && (
+          <button className="vekil-serit" title={`${kullanici.vekilYonetici} olarak yönetici paneline döner`} onClick={yoneticiyeDon}>
+            <UserCog size={15} />{kullanici.kullaniciAdi} hesabındasınız · Yöneticiye dön
+          </button>
+        )}
         <TemaSecici />
         <span className="avatar">{basHarf}</span>
         <span className="kullanici-ad">

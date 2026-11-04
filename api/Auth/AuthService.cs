@@ -10,20 +10,27 @@ namespace Karmobil.Api.Auth;
 /// </summary>
 public sealed class AuthService(AuthKey authKey)
 {
-    public string JetonUret(int kullaniciId, string kullaniciAdi)
+    /// <summary>Yöneticinin "kullanıcı olarak giriş" jetonunda yöneticinin kullanıcı adı.</summary>
+    public const string VekilYoneticiClaim = "vekil_yonetici";
+
+    // Kullanıcı olarak giriş jetonu kısa ömürlü: yönetici işini bitirip panele döner.
+    private static readonly TimeSpan VekilSuresi = TimeSpan.FromHours(4);
+
+    public string JetonUret(int kullaniciId, string kullaniciAdi, string? vekilYonetici = null)
     {
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim(JwtRegisteredClaimNames.Sub, kullaniciId.ToString()),
-            new Claim("kullanici_adi", kullaniciAdi),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new(JwtRegisteredClaimNames.Sub, kullaniciId.ToString()),
+            new("kullanici_adi", kullaniciAdi),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+        if (vekilYonetici is not null) claims.Add(new Claim(VekilYoneticiClaim, vekilYonetici));
 
         var kimlikBilgisi = new SigningCredentials(authKey.SigningKey, SecurityAlgorithms.HmacSha256);
 
         var jwt = new JwtSecurityToken(
             claims: claims,
-            expires: DateTime.UtcNow.Add(authKey.GecerlilikSuresi),
+            expires: DateTime.UtcNow.Add(vekilYonetici is null ? authKey.GecerlilikSuresi : VekilSuresi),
             signingCredentials: kimlikBilgisi);
 
         return new JwtSecurityTokenHandler().WriteToken(jwt);

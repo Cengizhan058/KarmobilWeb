@@ -23,6 +23,11 @@ public sealed class OturumServisi(SqlDb db)
 
         if (s is null || Sayi(s["YACT"]) == 0) return null;
 
+        var seviye = (s["USERLEVEL"] as string ?? "g").Trim();
+        var yoneticiYetkileri = seviye == "a"
+            ? (s["ADMINRIGHTS"] as string ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            : [];
+
         HaritaSiniri? sinir = null;
         if (s["MAPX1"] is not null && s["MAPY1"] is not null && s["MAPX2"] is not null && s["MAPY2"] is not null)
             sinir = new HaritaSiniri(Ondalik(s["MAPX1"]), Ondalik(s["MAPY1"]), Ondalik(s["MAPX2"]), Ondalik(s["MAPY2"]));
@@ -31,7 +36,7 @@ public sealed class OturumServisi(SqlDb db)
             Id: Convert.ToInt32(s["ID"], CultureInfo.InvariantCulture),
             KullaniciAdi: (string)s["USERNAME"]!,
             AdSoyad: s["ADI_SOYADI"] as string,
-            Seviye: (s["USERLEVEL"] as string ?? "g").Trim(),
+            Seviye: seviye,
             FirmaKodu: s["FIRMAKODU"] as string,
             AracYonetimi: Sayi(s["YA"]) == 1,
             GrupYonetimi: Sayi(s["YG"]) == 1,
@@ -49,7 +54,9 @@ public sealed class OturumServisi(SqlDb db)
             Tema: s["TEMA"] as string,
             Etiket: (int)Math.Clamp(Sayi(s["GORUNUM"]), 0, 3),
             AraclariGrupla: Sayi(s["ARACLARIGRUPLA"]) == 1,
-            ArizalilariGizle: Sayi(s["KOPUKLARIFILTRE"]) == 1);
+            ArizalilariGizle: Sayi(s["KOPUKLARIFILTRE"]) == 1,
+            YoneticiYetkileri: yoneticiYetkileri,
+            VekilYonetici: principal.FindFirstValue(AuthService.VekilYoneticiClaim));
     }
 
     private static long Sayi(object? deger) =>

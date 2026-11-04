@@ -120,6 +120,7 @@ app.MapGenel();
 app.MapBildirim();
 app.MapAltKullanici();
 app.MapCihaz();
+app.MapYonetici();
 
 // ---------------------------------------------------------------------------
 // Arayüzün API ile birlikte sunulması (isteğe bağlı)

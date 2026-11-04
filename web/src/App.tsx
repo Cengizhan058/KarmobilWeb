@@ -25,6 +25,7 @@ import AltKullanicilar from './pages/AltKullanicilar.tsx'
 import SifreDegistir from './pages/SifreDegistir.tsx'
 import CihazProgramlama from './pages/CihazProgramlama.tsx'
 import AkilliBlokaj from './pages/AkilliBlokaj.tsx'
+import YoneticiAraclar from './pages/YoneticiAraclar.tsx'
 
 export default function App() {
   return (
@@ -53,6 +54,7 @@ export default function App() {
         <Route path="cihaz-programlama" element={<CihazProgramlama />} />
         <Route path="akilli-blokaj" element={<AkilliBlokaj />} />
         <Route path="destek" element={<Destek />} />
+        <Route path="yonetici/araclar" element={<YoneticiAraclar />} />
         <Route path="yapim/:id" element={<YapimAsamasinda />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

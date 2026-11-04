@@ -7,7 +7,7 @@ import {
   Layers, MapPin, Pentagon, Route, Users, IdCard, List, TriangleAlert, KeyRound,
   ShieldCheck, BadgeCheck, Clock, Ban, Bell, Cpu, Table, Lock, History, CircleAlert,
   CalendarDays, Gauge, Flag, UserCheck, Warehouse, ParkingSquare, Hourglass, Thermometer,
-  Tractor, SlidersHorizontal, Activity, Fuel, ClipboardCheck, Receipt, CarFront, FileText, Coins, Tag,
+  Tractor, SlidersHorizontal, Activity, Fuel, ClipboardCheck, Receipt, CarFront, FileText, Coins, Tag, UserCog,
 } from 'lucide-react'
 import type { OturumKullanici } from '../api/client.ts'
 
@@ -23,6 +23,8 @@ export type MenuMaddesi = {
 }
 
 const r = (k: OturumKullanici) => k.raporlar
+/** Yönetici paneli (eski admins/): yalnız seviye 'a'. */
+const y = (k: OturumKullanici) => k.seviye === 'a' && !k.vekilYonetici
 
 export const MENU: MenuMaddesi[] = [
   { id: 'gostergeler', ad: 'Göstergeler', ikon: Gauge, yol: '/gostergeler' },
@@ -113,6 +115,11 @@ export const MENU: MenuMaddesi[] = [
     ],
   },
   { id: 'destek', ad: 'Destek', ikon: Headset, yol: '/destek' },
+  {
+    id: 'yonetici', ad: 'Yönetim', ikon: UserCog, goster: y, alt: [
+      { id: 'y_araclar', ad: 'Araç Yönetimi', ikon: CarFront, yol: '/yonetici/araclar' },
+    ],
+  },
 ]
 
 export function gorunurMenu(k: OturumKullanici): MenuMaddesi[] {
