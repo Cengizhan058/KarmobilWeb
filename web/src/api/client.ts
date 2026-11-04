@@ -375,6 +375,20 @@ export const api = {
   yoneticiRaporlari: () => istek<YoneticiRaporTanimi[]>('/api/yonetici/raporlar'),
   yoneticiRapor: (kod: string, sorgu: URLSearchParams) =>
     istek<{ kod: string; baslik: string; kolonlar: YoneticiRaporTanimi['kolonlar']; satirlar: Record<string, unknown>[] }>(`/api/yonetici/raporlar/${kod}?${sorgu}`),
+  yoneticiKartlari: (kullanici: number) => istek<YoneticiKart[]>(`/api/yonetici/kartlar?kullanici=${kullanici}`),
+  yoneticiKartKaydet: (id: number | null, k: { kullaniciId: number; kartNo: string; adSoyad: string; ehliyetNo: string; gsmNo: string }) =>
+    istek<{ id: number; mesaj: string }>(id ? `/api/yonetici/kartlar/${id}` : '/api/yonetici/kartlar', { method: id ? 'PUT' : 'POST', body: JSON.stringify(k) }),
+  yoneticiKartSil: (id: number) => istek<{ mesaj: string }>(`/api/yonetici/kartlar/${id}`, { method: 'DELETE' }),
+  firmaBorcKaydet: (id: number, borc: number, aciklama: string) =>
+    istek<{ mesaj: string }>(`/api/yonetici/firmalar/${id}/borc`, { method: 'PUT', body: JSON.stringify({ borc, aciklama }) }),
+  yoneticiMesajGonder: (m: { kime: number | null; herkese: boolean; baslik: string; mesaj: string }) =>
+    istek<{ mesaj: string }>('/api/yonetici/mesajlar', { method: 'POST', body: JSON.stringify(m) }),
+  yoneticiYetkileri: () => istek<{
+    kodlar: { kod: string; grup: string; baslik: string }[]
+    yoneticiler: { id: number; kullaniciAdi: string; yetkiler: string[]; sonIslem: string | null }[]
+  }>('/api/yonetici/yetkiler'),
+  yoneticiYetkiKaydet: (id: number, yetkiler: string[]) =>
+    istek<{ mesaj: string }>(`/api/yonetici/yetkiler/${id}`, { method: 'PUT', body: JSON.stringify({ yetkiler }) }),
   yoneticiFirmaSil: (id: number) => istek<{ mesaj: string }>(`/api/yonetici/firmalar/${id}`, { method: 'DELETE' }),
 }
 
@@ -463,3 +477,5 @@ export type YoneticiRaporTanimi = {
   parametreler: { ad: string; baslik: string; tur: 'kullanici' | 'tarih' | 'secim'; secenekler: { deger: string; ad: string }[] | null; varsayilan: string | null }[]
   kolonlar: { ad: string; baslik: string; tur: 'metin' | 'sayi' | 'tarih' | 'gun' }[]
 }
+
+export type YoneticiKart = { id: number; kartNo: string; adSoyad: string | null; ehliyetNo: string | null; gsmNo: string | null; kayitTarihi: string | null }

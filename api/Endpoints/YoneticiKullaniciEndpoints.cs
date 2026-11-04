@@ -89,7 +89,7 @@ public static class YoneticiKullaniciEndpoints
         SELECT 1;
         """;
 
-    // Alt kullanıcısı olan ana hesap silinmez (-1). Grupları ve grup üyelikleri, araç atamaları ve logincheck satırı da silinir.
+    // Alt kullanıcısı olan ana hesap silinmez (-1). Grupları ve grup üyelikleri, araç atamaları, gelen mesajları ve logincheck satırı da silinir.
     private const string KullaniciSil = $"""
         SET XACT_ABORT ON;
         BEGIN TRAN;
@@ -100,6 +100,7 @@ public static class YoneticiKullaniciEndpoints
         DELETE FROM groups WHERE USERID = @id;
         DELETE FROM userclients WHERE USERID = @id;
         DELETE FROM logincheck WHERE USERNAME = @ad;
+        DELETE FROM mesajlar WHERE KIME = @id;
         DELETE FROM users WHERE ID = @id;
         SET @log = @log + ' ' + @ad;
         {LogSql}

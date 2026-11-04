@@ -135,6 +135,9 @@ export default function YoneticiFirmalar() {
                 </label>
               </fieldset>
 
+              {form.kayit && yetki('FB') && <BorcAlani firma={form.kayit} onKayit={async m => { setMesaj({ tur: 'ok', metin: m }); setForm(formdan(await api.yoneticiFirma(form.kayit!.id))) }}
+                onHata={m => setMesaj({ tur: 'hata', metin: m })} />}
+
               {form.kayit && (
                 <fieldset>
                   <legend>Kullanıcılar ({form.kayit.kullanicilar.length})</legend>
@@ -156,5 +159,30 @@ export default function YoneticiFirmalar() {
         </div>
       </section>
     </div>
+  )
+}
+
+/** Firma borç girişi (eski firmalar-muhasebe.asp, yetki FB). Açıklama firma açıklamasıyla aynı alandır (firmalar.ACIKLAMA). */
+function BorcAlani({ firma, onKayit, onHata }: { firma: YoneticiFirmaKaydi; onKayit: (m: string) => void; onHata: (m: string) => void }) {
+  const [borc, setBorc] = useState(String(firma.borc))
+  const [aciklama, setAciklama] = useState(firma.aciklama ?? '')
+  const [mesgul, setMesgul] = useState(false)
+  useEffect(() => { setBorc(String(firma.borc)); setAciklama(firma.aciklama ?? '') }, [firma])
+
+  const kaydet = async () => {
+    setMesgul(true)
+    try { onKayit((await api.firmaBorcKaydet(firma.id, Number(borc) || 0, aciklama)).mesaj) }
+    catch (e) { onHata((e as Error).message) } finally { setMesgul(false) }
+  }
+
+  return (
+    <fieldset>
+      <legend>Borç</legend>
+      <div className="grup-arac-ust">
+        <label className="alan"><span>Borç tutarı (TL)</span><input className="secim" type="number" min={0} step={1} value={borc} onChange={e => setBorc(e.target.value)} /></label>
+        <label className="alan" style={{ flex: 1 }}><span>Açıklama</span><input className="secim" maxLength={250} value={aciklama} onChange={e => setAciklama(e.target.value)} /></label>
+        <button type="button" className="ikincil-dugme" disabled={mesgul} onClick={kaydet}><Save size={15} />Borcu kaydet</button>
+      </div>
+    </fieldset>
   )
 }
