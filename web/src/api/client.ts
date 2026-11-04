@@ -359,6 +359,41 @@ export const api = {
     istek<{ id: number | null; mesaj: string }>(id ? `/api/yonetici/araclar/${id}` : '/api/yonetici/araclar', { method: id ? 'PUT' : 'POST', body: JSON.stringify(k) }),
   yoneticiAracSil: (id: number) => istek<{ mesaj: string }>(`/api/yonetici/araclar/${id}`, { method: 'DELETE' }),
   kullaniciOlarakGir: (id: number) => istek<{ token: string }>(`/api/yonetici/kullanici-girisi/${id}`, { method: 'POST' }),
+  yoneticiKullaniciListesi: () => istek<YoneticiKullaniciSatiri[]>('/api/yonetici/kullanicilar'),
+  yoneticiKullanici: (id: number) => istek<YoneticiKullaniciKaydi>(`/api/yonetici/kullanicilar/${id}`),
+  yoneticiKullaniciKaydet: (id: number | null, k: YoneticiKullaniciIstegi) =>
+    istek<{ id: number; mesaj: string }>(id ? `/api/yonetici/kullanicilar/${id}` : '/api/yonetici/kullanicilar', { method: id ? 'PUT' : 'POST', body: JSON.stringify(k) }),
+  yoneticiKullaniciSil: (id: number) => istek<{ mesaj: string }>(`/api/yonetici/kullanicilar/${id}`, { method: 'DELETE' }),
+  yoneticiFirmalari: () => istek<YoneticiFirmaSatiri[]>('/api/yonetici/firmalar'),
+  yoneticiFirma: (id: number) => istek<YoneticiFirmaKaydi>(`/api/yonetici/firmalar/${id}`),
+  yoneticiFirmaKaydet: (id: number | null, f: YoneticiFirmaIstegi) =>
+    istek<{ id: number; mesaj: string }>(id ? `/api/yonetici/firmalar/${id}` : '/api/yonetici/firmalar', { method: id ? 'PUT' : 'POST', body: JSON.stringify(f) }),
+  yoneticiFirmaSil: (id: number) => istek<{ mesaj: string }>(`/api/yonetici/firmalar/${id}`, { method: 'DELETE' }),
+}
+
+export type YoneticiKullaniciSatiri = {
+  id: number; kullaniciAdi: string; firma: string | null; anaHesap: string | null; aktif: boolean
+  sonIslem: string | null; aracSayisi: number; altSayisi: number
+}
+export type KullaniciYetkileri = {
+  harita: boolean; komut: boolean; grupYonetimi: boolean; aracYonetimi: boolean; cihazProgramlama: boolean; raporlar: boolean
+  cokluGiris: boolean; epostaOnay: boolean; webServis: boolean
+}
+export type YoneticiKullaniciIstegi = {
+  kullaniciAdi: string; sifre: string | null; firmaKodu: string; aktif: boolean; altKullaniciLimiti: number; smsKredi: number; etiket: number
+  epostaBildirim: boolean; epostalar: string[]; smsBildirim: boolean; gsmler: string[]; yetkiler: KullaniciYetkileri; araclar: number[]
+}
+export type YoneticiKullaniciKaydi = Omit<YoneticiKullaniciIstegi, 'sifre' | 'epostalar' | 'gsmler' | 'firmaKodu'> & {
+  id: number; firmaKodu: string | null; anaHesapId: number | null; epostalar: (string | null)[]; gsmler: (string | null)[]
+  sonIslem: string | null; kayitTarihi: string | null
+}
+export type YoneticiFirmaSatiri = { id: number; firmaKodu: string; unvan: string | null; sehir: string | null; aktif: boolean; kullaniciSayisi: number }
+export type YoneticiFirmaIstegi = {
+  firmaKodu: string; unvan: string; adres: string; sehir: string; tel: string; fax: string; yetkili: string; vergiNo: string
+  eposta: string; web: string; aciklama: string; aktif: boolean; bayi: string
+}
+export type YoneticiFirmaKaydi = { [K in keyof YoneticiFirmaIstegi]: YoneticiFirmaIstegi[K] extends string ? string | null : YoneticiFirmaIstegi[K] } & {
+  id: number; borc: number; kayitTarihi: string | null; kullanicilar: { id: number; kullaniciAdi: string; aktif: boolean }[]
 }
 
 export type YoneticiKullaniciOzeti = { id: number; kullaniciAdi: string; firma: string | null; ana: boolean; aktif: boolean }

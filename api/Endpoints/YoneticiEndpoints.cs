@@ -351,7 +351,7 @@ public static class YoneticiEndpoints
     private static IResult Hata(string m) => Results.BadRequest(new { error = m });
 
     /// <summary>Yalnız yönetici hesap (USERLEVEL 'a'); kod verilirse ADMINRIGHTS'ta olmalı.</summary>
-    private static async Task<IResult> Yetkili(HttpContext h, OturumServisi o, CancellationToken ct, string? kod, Func<OturumKullanici, Task<IResult>> is_)
+    internal static async Task<IResult> Yetkili(HttpContext h, OturumServisi o, CancellationToken ct, string? kod, Func<OturumKullanici, Task<IResult>> is_)
     {
         var k = await o.KullaniciAlAsync(h.User, ct);
         if (k is null) return Results.Unauthorized();
