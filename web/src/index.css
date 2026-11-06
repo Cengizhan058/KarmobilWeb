@@ -290,25 +290,22 @@ input { font: inherit; }
   box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
 }
 .ic-nokta { width: 8px; height: 8px; border-radius: 50%; background: #fff; }
-.isaret-daire.ikonlu { width: 34px; height: 34px; left: -17px; top: -17px; border-width: 3px; background: #fff; }
-/* Araç ikonu maske olarak kullanılır, rengi durumdan gelir; geniş tuvalli resim doğal boyutta ortadan kırpılır. */
-.isaret-resim {
-  width: 24px; height: 24px;
-  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-  -webkit-mask-position: center; mask-position: center;
-  -webkit-mask-size: contain; mask-size: contain;
+/* Araç ikonu işareti: durum renginde degradeli rozet + beyaz araç çizimi; hareketlide kenarda yön oku. */
+.isaret-daire.ikonlu {
+  width: 36px; height: 36px; left: -18px; top: -18px;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, .35), inset 0 -2px 4px rgba(0, 0, 0, .18), inset 0 2px 3px rgba(255, 255, 255, .35);
 }
-.isaret-resim.tuval { width: 28px; height: 28px; -webkit-mask-size: 65px 56px; mask-size: 65px 56px; }
-.arac-isaret.secili .isaret-resim { width: 28px; height: 28px; }
-.isaret-yon {
-  position: absolute; right: -6px; top: -6px;
-  display: grid; place-items: center;
-  width: 16px; height: 16px;
+.isaret-daire.ikonlu svg { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
+.isaret-yonu { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .3)); }
+.arac-isaret .isaret-daire.ikonlu + .isaret-plaka { top: 20px; }
+.arac-isaret.secili .isaret-daire.ikonlu { width: 42px; height: 42px; left: -21px; top: -21px; }
+.arac-isaret.secili .isaret-yonu { transform-origin: center; scale: 1.15; }
+.arac-isaret.secili .isaret-daire.ikonlu + .isaret-plaka { top: 23px; }
+.arac-rozet {
+  display: inline-grid; place-items: center; flex: none;
   border: 2px solid #fff; border-radius: 50%;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .25), inset 0 -2px 3px rgba(0, 0, 0, .15);
 }
-.arac-isaret .isaret-daire.ikonlu + .isaret-plaka { top: 19px; }
-.arac-isaret.secili .isaret-daire.ikonlu { width: 40px; height: 40px; left: -20px; top: -20px; }
-.arac-isaret.secili .isaret-daire.ikonlu + .isaret-plaka { top: 22px; }
 .isaret-plaka {
   position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
   padding: 1px 6px;
@@ -624,6 +621,7 @@ input { font: inherit; }
 .islem-liste li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .islem-liste li small { color: var(--soluk); font-variant-numeric: tabular-nums; }
 .islem-liste img { width: 18px; height: 18px; object-fit: contain; }
+.islem-liste li span.arac-rozet { flex: none; overflow: visible; border-width: 1.5px; }
 .renk-nokta { width: 12px; height: 12px; border-radius: 3px; flex: none; }
 .islem-form { margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--cizgi); }
 .islem-form input[type=range] { width: 100%; accent-color: var(--vurgu); }

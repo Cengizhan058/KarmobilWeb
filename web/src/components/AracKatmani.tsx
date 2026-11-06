@@ -5,6 +5,7 @@ import Supercluster from 'supercluster'
 import type { AracKonum } from '../api/client.ts'
 import { DURUMLAR } from '../lib/arac.ts'
 import { useHaritaSimgesi, type HaritaSimgesi } from '../lib/haritaSimgesi.ts'
+import { aracSimgesiSvg, rozetArkaPlani } from '../lib/aracSimgeleri.ts'
 
 type Props = {
   araclar: AracKonum[]
@@ -26,10 +27,6 @@ function etiketMetni(a: AracKonum, etiket: number): string {
   }
 }
 
-// public/arac-ico altındaki ikon sayısı (icons tablosu); dışındaki değerler 1 numaralı ikona düşer.
-const IKON_SAYISI = 8
-// 1 ve 6 numaralı resimler 65x56 tuvalin ortasında ~24 px; bunlar doğal boyutta kırpılarak, diğerleri ölçeklenerek çizilir.
-const GENIS_TUVAL = new Set([1, 6])
 const yonOku = (yon: number, boyut: number, renk: string) =>
   `<svg viewBox="0 0 24 24" width="${boyut}" height="${boyut}" style="transform:rotate(${yon}deg)"><path d="M12 2 L20 21 L12 16 L4 21 Z" fill="${renk}"/></svg>`
 
@@ -38,12 +35,11 @@ function aracIkonu(a: AracKonum, secili: boolean, etiket: number, simge: HaritaS
   const hareketli = a.durum === 'Hareketli'
   let daire: string
   if (simge === 'arac') {
-    // Araç ikonu beyaz zeminde; ikonun kendisi (resmin şekli maske olarak) ve çerçeve durum renginde, hareketlide köşede yön oku.
-    const no = a.ikon >= 1 && a.ikon <= IKON_SAYISI ? a.ikon : 1
-    const ok = hareketli ? `<span class="isaret-yon" style="background:${renk}">${yonOku(a.yon, 10, '#fff')}</span>` : ''
-    const maske = `url(/arac-ico/b-${no}.png)`
-    const resim = `<span class="isaret-resim${GENIS_TUVAL.has(no) ? ' tuval' : ''}" style="background:${renk};-webkit-mask-image:${maske};mask-image:${maske}"></span>`
-    daire = `<div class="isaret-daire ikonlu" style="border-color:${renk}">${resim}${ok}</div>`
+    // Durum renginde rozet içinde araç çizimi; hareketlide rozetin kenarında gidiş yönüne dönen ok.
+    const ok = hareketli
+      ? `<svg class="isaret-yonu" viewBox="0 0 48 48" style="transform:rotate(${a.yon}deg)"><path d="M24 .8 30 8.6H18z" fill="${renk}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`
+      : ''
+    daire = `${ok}<div class="isaret-daire ikonlu" style="background:${rozetArkaPlani(renk)};color:${renk}">${aracSimgesiSvg(a.ikon, 28)}</div>`
   } else {
     // Hareketli araçta yön oku, diğerlerinde nokta.
     daire = `<div class="isaret-daire" style="background:${renk}">${hareketli ? yonOku(a.yon, 16, '#fff') : '<span class="ic-nokta"></span>'}</div>`

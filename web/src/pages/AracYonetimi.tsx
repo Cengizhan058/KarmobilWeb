@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { CarFront, Save } from 'lucide-react'
 import { api, type AracKaydi, type YonetimAraci } from '../api/client.ts'
 import AracSecimListesi from '../components/AracSecimListesi.tsx'
+import AracRozeti from '../components/AracRozeti.tsx'
 
 type Mesaj = { tur: 'ok' | 'hata'; metin: string } | null
 
@@ -94,7 +95,7 @@ export default function AracYonetimi() {
                 <div className="ikon-izgara genis">
                   {ikonlar.map(i => (
                     <button type="button" key={i.no} title={i.ad} className={kayit.ikon === i.no ? 'secili' : ''} onClick={() => alan('ikon', i.no)}>
-                      <img src={`/arac-ico/b-${i.no}.png`} alt={i.ad} />
+                      <AracRozeti no={i.no} boyut={34} />
                     </button>
                   ))}
                 </div>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import type { YonetimAraci } from '../api/client.ts'
+import AracRozeti from './AracRozeti.tsx'
 
 /** Yönetim ekranlarının sol paneli: aranabilir araç listesi (tekli seçim). */
 export default function AracSecimListesi({ baslik, araclar, seciliId, onSec }: {
@@ -22,7 +23,7 @@ export default function AracSecimListesi({ baslik, araclar, seciliId, onSec }: {
       <ul className="islem-liste uzun">
         {liste.map(a => (
           <li key={a.id} className={a.id === seciliId ? 'secili' : ''} onClick={() => onSec(a.id)}>
-            <img src={`/arac-ico/b-${a.ikon}.png`} alt="" />
+            <AracRozeti no={a.ikon} boyut={22} />
             <span>{a.plaka}</span><small>{a.cihazId}</small>
           </li>
         ))}

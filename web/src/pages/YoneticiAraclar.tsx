@@ -6,6 +6,7 @@ import {
 } from '../api/client.ts'
 import { tamZaman } from '../lib/arac.ts'
 import { useKullanici } from '../components/Duzen.tsx'
+import AracRozeti from '../components/AracRozeti.tsx'
 
 type Mesaj = { tur: 'ok' | 'hata'; metin: string } | null
 type Form = YoneticiAracIstegi & { id: number | null; kayit: YoneticiAracKaydi | null }
@@ -176,7 +177,7 @@ export default function YoneticiAraclar() {
                   <div className="ikon-izgara genis">
                     {ikonlar.map(i => (
                       <button type="button" key={i.no} title={i.ad} className={form.ikon === i.no ? 'secili' : ''} onClick={() => alan('ikon', i.no)}>
-                        <img src={`/arac-ico/b-${i.no}.png`} alt={i.ad} />
+                        <AracRozeti no={i.no} boyut={34} />
                       </button>
                     ))}
                   </div>
