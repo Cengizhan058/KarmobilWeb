@@ -291,11 +291,15 @@ input { font: inherit; }
 }
 .ic-nokta { width: 8px; height: 8px; border-radius: 50%; background: #fff; }
 .isaret-daire.ikonlu { width: 34px; height: 34px; left: -17px; top: -17px; border-width: 3px; background: #fff; }
-/* leaflet.css işaret resimlerinde max-width'i kaldırdığı için boyut sabit verilir; geniş tuvalli resim doğal boyutta kırpılır. */
-.isaret-resim { position: relative; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; }
-.isaret-resim img { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 24px; height: 24px; object-fit: contain; }
-.isaret-resim img.tuval { width: 65px; height: 56px; object-fit: none; }
-.arac-isaret.secili .isaret-resim img:not(.tuval) { width: 28px; height: 28px; }
+/* Araç ikonu maske olarak kullanılır, rengi durumdan gelir; geniş tuvalli resim doğal boyutta ortadan kırpılır. */
+.isaret-resim {
+  width: 24px; height: 24px;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.isaret-resim.tuval { width: 28px; height: 28px; -webkit-mask-size: 65px 56px; mask-size: 65px 56px; }
+.arac-isaret.secili .isaret-resim { width: 28px; height: 28px; }
 .isaret-yon {
   position: absolute; right: -6px; top: -6px;
   display: grid; place-items: center;

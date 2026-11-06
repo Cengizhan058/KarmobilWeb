@@ -38,11 +38,12 @@ function aracIkonu(a: AracKonum, secili: boolean, etiket: number, simge: HaritaS
   const hareketli = a.durum === 'Hareketli'
   let daire: string
   if (simge === 'arac') {
-    // Araç ikonu beyaz zeminde, çerçeve durum renginde; hareketlide köşede yön oku.
+    // Araç ikonu beyaz zeminde; ikonun kendisi (resmin şekli maske olarak) ve çerçeve durum renginde, hareketlide köşede yön oku.
     const no = a.ikon >= 1 && a.ikon <= IKON_SAYISI ? a.ikon : 1
     const ok = hareketli ? `<span class="isaret-yon" style="background:${renk}">${yonOku(a.yon, 10, '#fff')}</span>` : ''
-    const resim = `<img src="/arac-ico/b-${no}.png" alt=""${GENIS_TUVAL.has(no) ? ' class="tuval"' : ''} />`
-    daire = `<div class="isaret-daire ikonlu" style="border-color:${renk}"><span class="isaret-resim">${resim}</span>${ok}</div>`
+    const maske = `url(/arac-ico/b-${no}.png)`
+    const resim = `<span class="isaret-resim${GENIS_TUVAL.has(no) ? ' tuval' : ''}" style="background:${renk};-webkit-mask-image:${maske};mask-image:${maske}"></span>`
+    daire = `<div class="isaret-daire ikonlu" style="border-color:${renk}">${resim}${ok}</div>`
   } else {
     // Hareketli araçta yön oku, diğerlerinde nokta.
     daire = `<div class="isaret-daire" style="background:${renk}">${hareketli ? yonOku(a.yon, 16, '#fff') : '<span class="ic-nokta"></span>'}</div>`
