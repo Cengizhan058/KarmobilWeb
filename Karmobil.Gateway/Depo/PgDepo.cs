@@ -109,7 +109,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
                 await kc.WriteAsync(k.Boylam, NpgsqlDbType.Double, ct);
                 await kc.WriteAsync((short)Math.Clamp(k.HizKmS, 0, short.MaxValue), NpgsqlDbType.Smallint, ct);
                 await kc.WriteAsync((float)k.HizKnot, NpgsqlDbType.Real, ct);
-                await kc.WriteAsync((short)Math.Round(k.Yon), NpgsqlDbType.Smallint, ct);
+                await kc.WriteAsync(k.YonDerece, NpgsqlDbType.Smallint, ct);
                 await kc.WriteAsync((short)k.Uydu, NpgsqlDbType.Smallint, ct);
                 await kc.WriteAsync(k.Km, NpgsqlDbType.Double, ct);
                 await Bos(kc, k.Yukseklik is null ? null : (float?)k.Yukseklik, NpgsqlDbType.Real, ct);
@@ -174,7 +174,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         cmd.Parameters.Add(Dizi("enlem", l.Select(x => x.Value.Konum?.Enlem), NpgsqlDbType.Double));
         cmd.Parameters.Add(Dizi("boylam", l.Select(x => x.Value.Konum?.Boylam), NpgsqlDbType.Double));
         cmd.Parameters.Add(Dizi("hiz", l.Select(x => x.Value.Konum is { } k ? (short?)Math.Clamp(k.HizKmS, 0, short.MaxValue) : null), NpgsqlDbType.Smallint));
-        cmd.Parameters.Add(Dizi("yon", l.Select(x => x.Value.Konum is { } k ? (short?)Math.Round(k.Yon) : null), NpgsqlDbType.Smallint));
+        cmd.Parameters.Add(Dizi("yon", l.Select(x => x.Value.Konum?.YonDerece), NpgsqlDbType.Smallint));
         cmd.Parameters.Add(Dizi("kontak", l.Select(x => x.Value.Konum?.Kontak), NpgsqlDbType.Boolean));
         cmd.Parameters.Add(Dizi("km", l.Select(x => x.Value.Konum?.Km), NpgsqlDbType.Double));
         cmd.Parameters.Add(Dizi("uydu", l.Select(x => x.Value.Konum is { } k ? (short?)k.Uydu : null), NpgsqlDbType.Smallint));

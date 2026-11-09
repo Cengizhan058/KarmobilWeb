@@ -13,6 +13,9 @@ public sealed record KonumVerisi(
 
     public int HizKmS => (int)Math.Floor(HizKnot * KnotKmS);
 
+    /// <summary>0-359 arası tam derece (359.6 → 0).</summary>
+    public short YonDerece => (short)(((int)Math.Round(Yon) % 360 + 360) % 360);
+
     /// <summary>Alanlar konum biçiminde değilse null. Koordinatı 0 olan (uydu yok) paket de null.</summary>
     public static KonumVerisi? Coz(string[] a)
     {
