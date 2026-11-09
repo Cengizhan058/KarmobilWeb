@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, ChevronDown, LogOut, UserCog } from 'lucide-react'
+import { Check, ChevronDown, LogOut, Menu, UserCog, X } from 'lucide-react'
 import { api, auth, type GorunumAyari, type OturumKullanici } from '../api/client.ts'
 import { gorunurMenu, type MenuMaddesi } from '../lib/menu.ts'
 import { haritaSimgesiAyarla, SIMGELER, useHaritaSimgesi } from '../lib/haritaSimgesi.ts'
@@ -12,6 +12,8 @@ const ETIKETLER = ['Plaka', 'Cihaz ID', 'Sürücü', 'Hız']
 export default function UstMenu({ kullanici, onGorunum }: { kullanici: OturumKullanici; onGorunum: (a: GorunumAyari) => void }) {
   const navigate = useNavigate()
   const [acikId, setAcikId] = useState<string | null>(null)
+  // Telefonda menü soldan açılan çekmecede (CSS 768px altında üst menüyü gizler).
+  const [cekmece, setCekmece] = useState(false)
   const cubuk = useRef<HTMLElement>(null)
   const menu = gorunurMenu(kullanici)
   const simge = useHaritaSimgesi()
@@ -36,6 +38,7 @@ export default function UstMenu({ kullanici, onGorunum }: { kullanici: OturumKul
 
   const git = (m: MenuMaddesi) => {
     setAcikId(null)
+    setCekmece(false)
     // Raporlar genel rapor sayfasında açılır (/rapor/report_park); taşınmamışsa sayfa bunu söyler.
     navigate(m.yol ?? (m.id.startsWith('report_') ? `/rapor/${m.id}` : `/yapim/${m.id}?ad=${encodeURIComponent(m.ad)}`))
   }
@@ -56,8 +59,12 @@ export default function UstMenu({ kullanici, onGorunum }: { kullanici: OturumKul
   const basHarf = ad.slice(0, 2).toLocaleUpperCase('tr-TR')
 
   return (
-    <header className="ust-cubuk" ref={cubuk}>
-      <div className="ust-logo" onClick={() => navigate('/')}>
+    <header className={'ust-cubuk' + (cekmece ? ' cekmece-acik' : '')} ref={cubuk}>
+      <button className="ikon-dugme menu-ac" title="Menü" onClick={() => setCekmece(c => !c)}>
+        {cekmece ? <X size={22} /> : <Menu size={22} />}
+      </button>
+      {cekmece && <div className="cekmece-ort" onClick={() => setCekmece(false)} />}
+      <div className="ust-logo" onClick={() => { setCekmece(false); navigate('/') }}>
         <img src="/logo.gif" alt="Karmobil" />
       </div>
 
@@ -128,7 +135,7 @@ export default function UstMenu({ kullanici, onGorunum }: { kullanici: OturumKul
       <div className="ust-kullanici">
         {kullanici.vekilYonetici && (
           <button className="vekil-serit" title={`${kullanici.vekilYonetici} olarak yönetici paneline döner`} onClick={yoneticiyeDon}>
-            <UserCog size={15} />{kullanici.kullaniciAdi} hesabındasınız · Yöneticiye dön
+            <UserCog size={15} /><span>{kullanici.kullaniciAdi} hesabındasınız · Yöneticiye dön</span>
           </button>
         )}
         <TemaSecici />

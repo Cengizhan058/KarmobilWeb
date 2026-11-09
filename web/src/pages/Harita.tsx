@@ -68,7 +68,11 @@ function BoyutYenile({ anahtar }: { anahtar: unknown }) {
   return null
 }
 
+// Telefonda liste haritanın üstünü kaplar (CSS 768px): açılışta kapalı, araç seçilince kapanır.
+const mobilMi = () => window.matchMedia('(max-width: 768px)').matches
+
 function listeTercihi(): boolean {
+  if (mobilMi()) return false
   try { return localStorage.getItem('km-liste') !== 'kapali' } catch { return true }
 }
 
@@ -125,10 +129,12 @@ export default function Harita() {
     if (a.id !== seciliId) setTakip(false)
     setSeciliId(a.id)
     setYaklasIstegi(n => n + 1)
+    if (mobilMi()) setListeAcik(false)
   }
 
   const listeyiAyarla = (acik: boolean) => {
     setListeAcik(acik)
+    if (mobilMi()) return
     try { localStorage.setItem('km-liste', acik ? 'acik' : 'kapali') } catch { /* yok say */ }
   }
 

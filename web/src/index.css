@@ -743,3 +743,71 @@ textarea.secim { height: auto; padding: 8px 10px; resize: vertical; }
 .tasima { margin-top: 18px; padding: 10px 14px; border: 1px dashed var(--cizgi); border-radius: 8px; }
 .tasima summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; }
 .uyari-metin { color: #c92a2a; }
+
+/* ---------------- Telefon (768px altı) ---------------- */
+.menu-ac, .cekmece-ort { display: none; }
+@media (max-width: 768px) {
+  /* Üst çubuk: menü soldan açılan çekmecede, kullanıcı adı gizli */
+  .ust-cubuk .menu-ac { display: grid; flex: none; width: 44px; height: 44px; margin-left: 4px; }
+  .ust-logo { padding: 0 6px; border-right: 0; }
+  .ust-logo img { height: 32px; padding: 2px 7px; }
+  .ust-menu { display: none; }
+  .ust-kullanici { margin-left: auto; gap: 2px; padding: 0 6px; border-left: 0; }
+  .kullanici-ad { display: none; }
+  .avatar { width: 30px; height: 30px; font-size: 12px; }
+  .vekil-serit { padding: 0 8px; }
+  .vekil-serit span { display: none; }
+  .cekmece-acik .cekmece-ort { display: block; position: fixed; inset: var(--bar-h) 0 0 0; background: rgba(0, 0, 0, .4); }
+  .cekmece-acik .ust-menu {
+    display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+    position: fixed; top: var(--bar-h); left: 0; bottom: 0;
+    width: min(86vw, 340px); padding: 10px;
+    overflow-y: auto; background: var(--yuzey); box-shadow: var(--golge);
+  }
+  .cekmece-acik .menu-dugme { width: 100%; height: 46px; justify-content: flex-start; color: var(--yazi); font-size: 15px; }
+  .cekmece-acik .menu-dugme > svg:first-child { color: var(--vurgu); }
+  .cekmece-acik .menu-dugme:hover, .cekmece-acik .menu-dugme.acik { background: var(--vurgu-acik); }
+  .cekmece-acik .menu-dugme.tekil > span:not(.menu-rozet) { display: inline; }
+  .cekmece-acik .menu-ok { margin-left: auto; }
+  .cekmece-acik .alt-menu {
+    position: static; min-width: 0; max-height: none; margin: 2px 0 8px 18px; padding: 0 0 0 8px;
+    border: 0; border-left: 2px solid var(--cizgi); border-radius: 0; box-shadow: none;
+  }
+  .alt-madde { padding: 11px 12px; }
+
+  /* Sayfalar: sol panel + içerik alt alta, sayfa dikey kayar */
+  .icerik { overflow-y: auto; }
+  .gecmis-sayfa { flex-direction: column; height: auto; min-height: 100%; }
+  .gecmis-form { width: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--cizgi); }
+  .gecmis-icerik { min-height: 75vh; }
+  .gecmis-harita { min-height: 60vh; }
+  .gecmis-ust { flex-wrap: wrap; align-items: center; padding: 0 8px 6px 0; }
+  .gecmis-araclar { flex-wrap: wrap; }
+  .rapor-arama { width: 100%; }
+  .yonetim-liste .islem-liste.uzun { max-height: 36vh; }
+  .yonetim-form { padding: 14px 12px 28px; }
+  .yonetim-icerik { overflow: visible; }
+  .tek-sayfa { height: auto; min-height: 100%; padding: 14px 12px; }
+  .tablo-kap { padding: 8px; }
+  .izgara-4, .izgara-2 { grid-template-columns: 1fr 1fr; }
+  .gosterge-izgara { grid-template-columns: 1fr; }
+  .grup-arac-ust { flex-wrap: wrap; }
+  .yonetim-form fieldset { min-width: 0; padding: 10px 10px 2px; }
+  .belge-tablo { width: 100%; }
+  .belge-tablo tbody th { padding-right: 6px; white-space: normal; font-size: 13px; }
+  .belge-tablo .secim { width: 100%; min-width: 0; padding: 0 4px; font-size: 13px; }
+  .leaflet-control-zoom { display: none; }
+  .oynatici { left: 8px; right: 8px; bottom: 8px; }
+  .oynatici input[type=range] { min-width: 100px; }
+
+  /* Harita: liste haritanın üstünü kaplar, araç bilgisi alttan açılır */
+  .harita-sayfa .arac-paneli { position: absolute; inset: 0; z-index: 800; width: auto; border-right: 0; }
+  .bilgi-paneli { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 62%; border-radius: 14px 14px 0 0; border-bottom: 0; }
+  .bilgi-satir { grid-template-columns: 112px 1fr; }
+  .hiz-gostergesi { width: 110px; }
+  .katman-secici button { padding: 6px 9px; }
+  .katman-liste { width: min(280px, calc(100vw - 24px)); }
+}
+@media (max-width: 420px) {
+  .izgara-4, .izgara-2 { grid-template-columns: 1fr; }
+}
