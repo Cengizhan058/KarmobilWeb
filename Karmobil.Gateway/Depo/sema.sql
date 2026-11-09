@@ -36,8 +36,11 @@ CREATE TABLE IF NOT EXISTS konum (
     yukseklik   real,
     kontak      boolean     NOT NULL,
     ip          inet,
+    durum       text,                           -- eski SITUATIONS (AT türetmelerinde ör. AT0A1)
+    alarm       text,                           -- eski ALARM (ör. AKU ENERJISI KESILDI)
     PRIMARY KEY (tarih, id)
 ) PARTITION BY RANGE (tarih);
+ALTER TABLE konum ADD COLUMN IF NOT EXISTS durum text, ADD COLUMN IF NOT EXISTS alarm text;
 CREATE INDEX IF NOT EXISTS konum_cihaz_tarih ON konum (cihaz_id, tarih DESC);
 
 -- Cihazın son durumu (eski clients.SK* / KONTROLTARIH / IPNO / CONNTYPE alanlarının karşılığı).

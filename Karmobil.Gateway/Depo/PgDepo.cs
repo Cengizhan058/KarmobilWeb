@@ -63,6 +63,18 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         }
     }
 
+    /// <summary>Açılışta cihazların son konumları (AT türetmesi için).</summary>
+    public async Task<List<(string Cihaz, Protokol.KonumVerisi Konum)>> SonKonumlar(CancellationToken ct)
+    {
+        var liste = new List<(string, Protokol.KonumVerisi)>();
+        await using var cmd = kaynak.CreateCommand("SELECT cihaz_id, boylam, enlem, coalesce(hiz,0), konum_tarih, coalesce(yon,0), coalesce(uydu,0), coalesce(km,0), coalesce(kontak,false) FROM cihaz_durum WHERE konum_tarih IS NOT NULL");
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            liste.Add((r.GetString(0), new Protokol.KonumVerisi(r.GetDouble(1), r.GetDouble(2), r.GetInt16(3) / Protokol.KonumVerisi.KnotKmS,
+                DateTime.SpecifyKind(r.GetDateTime(4), DateTimeKind.Utc), r.GetInt16(5), r.GetInt16(6), r.GetDouble(7), null, r.GetBoolean(8))));
+        return liste;
+    }
+
     private async Task BolumleriHazirla(DateOnly bugun, CancellationToken ct)
     {
         await using var cmd = kaynak.CreateCommand("SELECT bolum_hazirla(@a::date), bolum_hazirla(@b::date), bolum_hazirla(@c::date)");
@@ -83,6 +95,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         {
             foreach (var g in toplu)
             {
+                if (g.Paket.Turetilmis) continue; // ham hali zaten AT paketi olarak yazıldı
                 await ham.StartRowAsync(ct);
                 await ham.WriteAsync(g.AlindiUtc, NpgsqlDbType.TimestampTz, ct);
                 await ham.WriteAsync(g.Proto, NpgsqlDbType.Char, ct);
@@ -100,7 +113,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         if (konumlar.Count > 0)
         {
             await using var kc = await bag.BeginBinaryImportAsync(
-                "COPY konum (cihaz_id, tarih, alindi, rapor_kodu, sira, enlem, boylam, hiz, hiz_knot, yon, uydu, km, yukseklik, kontak, ip) FROM STDIN (FORMAT BINARY)", ct);
+                "COPY konum (cihaz_id, tarih, alindi, rapor_kodu, sira, enlem, boylam, hiz, hiz_knot, yon, uydu, km, yukseklik, kontak, ip, durum, alarm) FROM STDIN (FORMAT BINARY)", ct);
             foreach (var g in konumlar)
             {
                 var k = g.Paket.Konum!;
@@ -120,6 +133,8 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
                 await Bos(kc, k.Yukseklik is null ? null : (float?)k.Yukseklik, NpgsqlDbType.Real, ct);
                 await kc.WriteAsync(k.Kontak, NpgsqlDbType.Boolean, ct);
                 await Bos(kc, g.Ip, NpgsqlDbType.Inet, ct);
+                await Bos(kc, g.Paket.Durum, NpgsqlDbType.Text, ct);
+                await Bos(kc, g.Paket.Alarm, NpgsqlDbType.Text, ct);
             }
             await kc.CompleteAsync(ct);
         }
@@ -154,6 +169,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         foreach (var g in toplu)
         {
             var p = g.Paket;
+            if (p.Turetilmis) continue; // son durum yalnız cihazdan gelen paketlerle ilerler
             if (!durum.TryGetValue(p.CihazId, out var d)) durum[p.CihazId] = d = new Durum();
             d.Sinyal = g.AlindiUtc > d.Sinyal ? g.AlindiUtc : d.Sinyal;
             d.Proto = g.Proto; d.Ip = g.Ip; d.Port = g.Port; d.Kod = p.Kod;

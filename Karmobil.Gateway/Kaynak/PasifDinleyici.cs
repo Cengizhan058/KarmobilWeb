@@ -19,13 +19,22 @@ public sealed class GatewayAyarlari
 /// eşit TCP/UDP paketlerini işler. Portu dinlemez, Delphi gateway'in işine karışmaz. Yönetici yetkisi gerekir.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-public sealed class PasifDinleyici(IOptions<GatewayAyarlari> ayar, PaketIsleyici isleyici, ILogger<PasifDinleyici> log) : BackgroundService
+public sealed class PasifDinleyici(IOptions<GatewayAyarlari> ayar, PaketIsleyici isleyici, Depo.PgDepo depo, ILogger<PasifDinleyici> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var a = ayar.Value;
         if (!string.Equals(a.Kaynak, "Pasif", StringComparison.OrdinalIgnoreCase)) return;
         var arayuz = IPAddress.Parse(a.ArayuzIp);
+
+        // AT paketlerinden konum satırı türetebilmek için son konumlar (veritabanı yoksa boş başlar, paketlerle dolar).
+        try
+        {
+            var son = await depo.SonKonumlar(ct);
+            foreach (var (cihaz, konum) in son) isleyici.SonKonumEkle(cihaz, konum);
+            log.LogInformation("Son konum yüklendi: {Adet} cihaz", son.Count);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "Son konumlar yüklenemedi."); }
 
         while (!ct.IsCancellationRequested)
         {

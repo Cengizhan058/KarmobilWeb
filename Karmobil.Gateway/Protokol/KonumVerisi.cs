@@ -11,7 +11,8 @@ public sealed record KonumVerisi(
 {
     public const double KnotKmS = 1.852;
 
-    public int HizKmS => (int)Math.Floor(HizKnot * KnotKmS);
+    // Eski gateway yuvarlıyordu (canlı karşılaştırmada fark çoğunlukla 1 km/s çıktı).
+    public int HizKmS => (int)Math.Round(HizKnot * KnotKmS, MidpointRounding.AwayFromZero);
 
     /// <summary>0-359 arası tam derece (359.6 → 0).</summary>
     public short YonDerece => (short)(((int)Math.Round(Yon) % 360 + 360) % 360);

@@ -19,7 +19,11 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
     }
 
     private readonly ConcurrentDictionary<(IPAddress, int), Akis> _akislar = new();
+    // AT paketinden konum satırı türetmek için her cihazın son bilinen konumu (açılışta cihaz_durum'dan yüklenir).
+    private readonly ConcurrentDictionary<string, KonumVerisi> _sonKonum = new();
     private long _paket, _gecersiz;
+
+    public void SonKonumEkle(string cihaz, KonumVerisi k) => _sonKonum.AddOrUpdate(cihaz, k, (_, eski) => k.TarihUtc >= eski.TarihUtc ? k : eski);
 
     public long PaketSayisi => Interlocked.Read(ref _paket);
     public long GecersizSayisi => Interlocked.Read(ref _gecersiz);
@@ -30,9 +34,10 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
         if (p.Proto == "UDP")
         {
             if (p.Yuk.IsEmpty) return;
-            var paket = Cerceveleyici.Coz(p.Yuk.Span);
-            if (paket is null) { Interlocked.Increment(ref _gecersiz); return; }
-            Gonder(paket, alindiUtc, p);
+            // Datagramın başında modem artığı ("AT+CIPSEND=...") ya da içinde birden çok paket olabilir: STX aranarak ayrılır.
+            var bulundu = false;
+            foreach (var paket in new Cerceveleyici().Ekle(p.Yuk.Span)) { Gonder(paket, alindiUtc, p); bulundu = true; }
+            if (!bulundu) Interlocked.Increment(ref _gecersiz);
             return;
         }
 
@@ -73,5 +78,9 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
         var g = new GelenPaket(paket, alindiUtc, p.Proto, p.Kaynak, p.KaynakPort);
         izleyici.Kaydet(g);
         depo.Ekle(g);
+
+        if (paket.Konum is { } k) SonKonumEkle(paket.CihazId, k);
+        else if (paket.AtTuret(_sonKonum.GetValueOrDefault(paket.CihazId), alindiUtc) is { } turetilen)
+            depo.Ekle(g with { Paket = turetilen });
     }
 }
