@@ -12,9 +12,13 @@ if (Get-Service $servis -ErrorAction SilentlyContinue) {
     Start-Sleep -Seconds 2
 }
 
-Write-Host "Dosyalar kopyalaniyor: $hedef"
-New-Item -ItemType Directory -Force $hedef | Out-Null
-Get-ChildItem "$kaynak\*" -Exclude 'kur.ps1','kur.cmd','kaldir.cmd','BENIOKU.txt' | Copy-Item -Destination $hedef -Recurse -Force
+if ((Resolve-Path $kaynak).Path.TrimEnd('\') -ieq $hedef) {
+    Write-Host "Paket zaten $hedef icinde, kopyalama atlandi."
+} else {
+    Write-Host "Dosyalar kopyalaniyor: $hedef"
+    New-Item -ItemType Directory -Force $hedef | Out-Null
+    Get-ChildItem "$kaynak\*" -Exclude 'kur.ps1','kur.cmd','kaldir.cmd','BENIOKU.txt' | Copy-Item -Destination $hedef -Recurse -Force
+}
 
 if (-not (Get-Service $servis -ErrorAction SilentlyContinue)) {
     Write-Host 'Servis olusturuluyor...'
