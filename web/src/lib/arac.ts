@@ -4,7 +4,7 @@ import type { AracDurumu } from '../api/client.ts'
 export const DURUMLAR: Record<AracDurumu, { ad: string; renk: string }> = {
   Hareketli: { ad: 'Hareketli', renk: '#2b8fd6' },
   Park: { ad: 'Duran', renk: '#d9534f' },
-  Rolanti: { ad: 'Rölanti', renk: '#2e9e5b' },
+  Rolanti: { ad: 'Rölanti', renk: '#e0a526' },
   VeriYok: { ad: 'Veri yok', renk: '#8a919e' },
 }
 

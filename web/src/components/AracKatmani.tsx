@@ -5,7 +5,7 @@ import Supercluster from 'supercluster'
 import type { AracKonum } from '../api/client.ts'
 import { DURUMLAR } from '../lib/arac.ts'
 import { useHaritaSimgesi, type HaritaSimgesi } from '../lib/haritaSimgesi.ts'
-import { aracSimgesiSvg, rozetArkaPlani } from '../lib/aracSimgeleri.ts'
+import { aracSimgesiSvg } from '../lib/aracSimgeleri.ts'
 
 type Props = {
   araclar: AracKonum[]
@@ -35,11 +35,8 @@ function aracIkonu(a: AracKonum, secili: boolean, etiket: number, simge: HaritaS
   const hareketli = a.durum === 'Hareketli'
   let daire: string
   if (simge === 'arac') {
-    // Durum renginde rozet içinde araç çizimi; hareketlide rozetin kenarında gidiş yönüne dönen ok.
-    const ok = hareketli
-      ? `<svg class="isaret-yonu" viewBox="0 0 48 48" style="transform:rotate(${a.yon}deg)"><path d="M24 .8 30 8.6H18z" fill="${renk}" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`
-      : ''
-    daire = `${ok}<div class="isaret-daire ikonlu" style="background:${rozetArkaPlani(renk)};color:${renk}">${aracSimgesiSvg(a.ikon, 28)}</div>`
+    // Kuşbakışı araç: kaporta durum renginde, son gidiş yönüne (SKYON) dönük.
+    daire = `<div class="isaret-arac" style="color:${renk}">${aracSimgesiSvg(a.ikon, secili ? 42 : 36, a.yon)}</div>`
   } else {
     // Hareketli araçta yön oku, diğerlerinde nokta.
     daire = `<div class="isaret-daire" style="background:${renk}">${hareketli ? yonOku(a.yon, 16, '#fff') : '<span class="ic-nokta"></span>'}</div>`
