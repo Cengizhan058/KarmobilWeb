@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karmobil Gateway</title>
+<style>
+  :root { --zemin:#f3f5f9; --yuzey:#fff; --cizgi:#e1e5ec; --yazi:#1f2733; --soluk:#6b7480; --vurgu:#2b6cb0; --iyi:#2e9e5b; --uyari:#d08a00; --kotu:#d9534f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, Segoe UI, Roboto, sans-serif; background: var(--zemin); color: var(--yazi); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: linear-gradient(90deg,#2b6cb0,#3a8fd6); color: #fff; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  .rozet { padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,.2); }
+  .rozet.iyi { background: var(--iyi); } .rozet.kotu { background: var(--kotu); } .rozet.uyari { background: var(--uyari); }
+  header .sag { margin-left: auto; font-size: 12px; opacity: .9; }
+  main { padding: 16px 18px; display: grid; gap: 14px; }
+  .kartlar { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .kart { background: var(--yuzey); border: 1px solid var(--cizgi); border-radius: 10px; padding: 10px 14px; }
+  .kart small { display: block; color: var(--soluk); font-size: 12px; }
+  .kart strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .kart .alt { color: var(--soluk); font-size: 12px; }
+  .hata { background: #fef3f2; border: 1px solid #f4c7c3; color: #9b1c1c; border-radius: 10px; padding: 10px 14px; }
+  section { background: var(--yuzey); border: 1px solid var(--cizgi); border-radius: 10px; overflow: hidden; }
+  .ust { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--cizgi); }
+  .ust h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .ust input { margin-left: auto; height: 30px; padding: 0 10px; border: 1px solid var(--cizgi); border-radius: 7px; font: inherit; }
+  .ust button { height: 30px; padding: 0 12px; border: 1px solid var(--cizgi); border-radius: 7px; background: var(--yuzey); cursor: pointer; font: inherit; }
+  .ust button.etkin { background: var(--vurgu); color: #fff; border-color: var(--vurgu); }
+  .tablo-kap { max-height: 60vh; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { position: sticky; top: 0; background: #f7f8fb; color: var(--soluk); font-weight: 500; text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--cizgi); }
+  td { padding: 5px 10px; border-bottom: 1px solid var(--cizgi); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.metin { white-space: normal; color: #39424f; font-family: Consolas, monospace; font-size: 12px; }
+  .kod { display: inline-block; min-width: 30px; padding: 1px 6px; border-radius: 5px; background: #eef3fb; color: var(--vurgu); font-weight: 600; text-align: center; }
+  .tcp { color: #7b3fbf; } .udp { color: #1b7f5a; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Karmobil Gateway</h1>
+  <span id="durum" class="rozet">…</span>
+  <span class="sag" id="calisma"></span>
+</header>
+<main>
+  <div class="kartlar">
+    <div class="kart"><small>Aktif cihaz (son 5 dk)</small><strong id="aktif">-</strong><div class="alt" id="aktifAyri"></div></div>
+    <div class="kart"><small>Paket / dakika</small><strong id="dakika">-</strong><div class="alt" id="saniye"></div></div>
+    <div class="kart"><small>Toplam paket</small><strong id="toplam">-</strong><div class="alt" id="gecersiz"></div></div>
+    <div class="kart"><small>Veritabanına yazılan</small><strong id="yazilan">-</strong><div class="alt" id="sonYazma"></div></div>
+    <div class="kart"><small>Yazılmayı bekleyen</small><strong id="bekleyen">-</strong><div class="alt">kuyruk</div></div>
+    <div class="kart"><small>Açık TCP bağlantısı</small><strong id="akis">-</strong><div class="alt" id="bilinen"></div></div>
+  </div>
+  <div class="hata" id="hata" hidden></div>
+  <section>
+    <div class="ust">
+      <h2>Gelen paketler</h2>
+      <button id="dur">Durdur</button>
+      <input id="filtre" placeholder="Cihaz ID ara">
+    </div>
+    <div class="tablo-kap">
+      <table>
+        <thead><tr><th>Saat</th><th>Taşıma</th><th>Kaynak</th><th>Cihaz</th><th>Kod</th><th>Sıra</th><th>İçerik</th></tr></thead>
+        <tbody id="paketler"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const sayi = n => Number(n).toLocaleString('tr-TR');
+  const saat = s => new Date(s).toLocaleTimeString('tr-TR');
+  const kacis = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let durdu = false;
+  $('dur').onclick = () => { durdu = !durdu; $('dur').textContent = durdu ? 'Devam' : 'Durdur'; $('dur').classList.toggle('etkin', durdu); };
+
+  async function yenile() {
+    try {
+      const f = $('filtre').value.trim();
+      const r = await fetch('api/durum' + (f ? '?cihaz=' + encodeURIComponent(f) : ''), { cache: 'no-store' });
+      const d = await r.json();
+      const sonPaketSn = d.sonPaket ? (Date.now() - new Date(d.sonPaket)) / 1000 : null;
+      const db = d.veritabani;
+      let durum = ['iyi', 'Çalışıyor'];
+      if (sonPaketSn === null || sonPaketSn > 60) durum = ['kotu', 'Paket gelmiyor'];
+      else if (db.hata && (Date.now() - new Date(db.hata.zaman)) < 60000) durum = ['kotu', 'Veritabanı hatası'];
+      else if (db.bekleyen > 5000) durum = ['uyari', 'Yazma gecikiyor'];
+      $('durum').className = 'rozet ' + durum[0]; $('durum').textContent = durum[1];
+      $('calisma').textContent = `${d.kaynak} · port ${d.port} · açılış ${new Date(d.baslangic).toLocaleString('tr-TR')}`;
+      $('aktif').textContent = sayi(d.aktif.udp + d.aktif.tcp);
+      $('aktifAyri').textContent = `UDP ${d.aktif.udp} · TCP ${d.aktif.tcp}`;
+      $('dakika').textContent = sayi(d.paketDakika);
+      $('saniye').textContent = `son 10 sn: ${d.paket10sn}`;
+      $('toplam').textContent = sayi(d.paket);
+      $('gecersiz').textContent = `geçersiz: ${sayi(d.gecersiz)}`;
+      $('yazilan').textContent = sayi(db.yazilan);
+      $('sonYazma').textContent = db.sonYazma ? 'son: ' + saat(db.sonYazma) : 'henüz yok';
+      $('bekleyen').textContent = sayi(db.bekleyen);
+      $('akis').textContent = sayi(d.tcpAkis);
+      $('bilinen').textContent = `açılıştan beri ${d.bilinenCihaz} cihaz`;
+      $('hata').hidden = !db.hata;
+      if (db.hata) $('hata').textContent = `Son veritabanı hatası (${saat(db.hata.zaman)}): ${db.hata.mesaj}`;
+      if (!durdu) $('paketler').innerHTML = d.paketler.map(p =>
+        `<tr><td>${saat(p.zaman)}</td><td class="${p.proto.toLowerCase()}">${p.proto}</td><td>${kacis(p.kaynak)}</td><td>${kacis(p.cihaz)}</td>` +
+        `<td><span class="kod">${kacis(p.kod)}</span></td><td>${kacis(p.sira)}</td><td class="metin">${kacis(p.metin)}</td></tr>`).join('');
+    } catch (e) {
+      $('durum').className = 'rozet kotu'; $('durum').textContent = 'Gateway yanıt vermiyor';
+    }
+  }
+  yenile(); setInterval(yenile, 2000);
+</script>
+</body>
+</html>

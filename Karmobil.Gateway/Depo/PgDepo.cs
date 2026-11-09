@@ -15,6 +15,9 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         new BoundedChannelOptions(KuyrukBoyu) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
 
     public long Yazilan { get; private set; }
+    public int Bekleyen => _kuyruk.Reader.Count;
+    public DateTime? SonYazma { get; private set; }
+    public (DateTime Zaman, string Mesaj)? SonHata { get; private set; }
 
     public void Ekle(GelenPaket p)
     {
@@ -47,11 +50,13 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
                 }
                 await Yaz(toplu, ct);
                 Yazilan += toplu.Count;
+                SonYazma = DateTime.UtcNow;
                 toplu.Clear();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception e)
             {
+                SonHata = (DateTime.UtcNow, e.Message);
                 log.LogError(e, "Veritabanına yazılamadı ({Adet} paket bekliyor), 5 sn sonra yeniden denenecek.", toplu.Count + _kuyruk.Reader.Count);
                 await Task.Delay(5000, ct);
             }

@@ -35,5 +35,6 @@ Write-Host 'Servis baslatiliyor...'
 Start-Service $servis
 Start-Sleep -Seconds 5
 Get-Service $servis | Format-Table Status, Name, DisplayName -AutoSize
+Write-Host 'Izleme sayfasi: http://10.58.27.158:8090  (sunucuda: http://localhost:8090)'
 Write-Host 'Son olay gunlugu kayitlari:'
 Get-EventLog -LogName Application -Source 'Karmobil.Gateway' -Newest 5 -ErrorAction SilentlyContinue | Format-Table TimeGenerated, EntryType, Message -AutoSize -Wrap

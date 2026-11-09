@@ -9,7 +9,7 @@ namespace Karmobil.Gateway.Kaynak;
 /// IP düzeyindeki parçaları paketlere çevirir: UDP datagramı doğrudan, TCP için bağlantı başına sıra numarasıyla
 /// sıralı akış (yeniden gönderimler atılır) + çerçeveleyici. Pasif dinleme ve geri oynatma ortak kullanır.
 /// </summary>
-public sealed class PaketIsleyici(PgDepo depo, ILogger<PaketIsleyici> log)
+public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger<PaketIsleyici> log)
 {
     private sealed class Akis
     {
@@ -70,6 +70,8 @@ public sealed class PaketIsleyici(PgDepo depo, ILogger<PaketIsleyici> log)
     private void Gonder(Paket paket, DateTime alindiUtc, in IpParcasi p)
     {
         Interlocked.Increment(ref _paket);
-        depo.Ekle(new GelenPaket(paket, alindiUtc, p.Proto, p.Kaynak, p.KaynakPort));
+        var g = new GelenPaket(paket, alindiUtc, p.Proto, p.Kaynak, p.KaynakPort);
+        izleyici.Kaydet(g);
+        depo.Ekle(g);
     }
 }
