@@ -88,5 +88,5 @@ Cihazlar ──> Gateway ──> MSSQL (requests) <── eski ASP site / mobil 
 - Harita araç ikonu (Görünüm → Harita simgesi, tarayıcıda saklanır; varsayılan araç ikonu): kuşbakışı SVG çizimler (lib/aracSimgeleri.ts), kaporta durum renginde, son yöne (SKYON) dönük; clients.ICON numarasıyla.
 
 ## Açık sorular
-- Gateway: nerede çalışıyor, hangi teknoloji, hangi tablolara yazıyor (`konumlar`, `clients`, `uyarilar`...)?
+- Gateway: envanter çıkarıldı → [gateway-envanter.md](gateway-envanter.md). Kalan: cihaz protokolü (belge ya da paket kaydı).
 - KarmobilRN deposunun GitHub erişimi (API istemcisi ve tipler tekrar kullanılabilir).

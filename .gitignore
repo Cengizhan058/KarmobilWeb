@@ -17,3 +17,6 @@ dist/
 
 # Yayın paketi
 yayin/cikti/
+
+# Eski Delphi gateway (exe, sa parolalı .ini, 927 MB harita) - depoya girmez
+/Gateway/
