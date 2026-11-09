@@ -1,4 +1,4 @@
-# Yeni gateway kurulum paketini üretir: yayin\cikti\KarmobilGateway (+ .zip).
+﻿# Yeni gateway kurulum paketini üretir: yayin\cikti\KarmobilGateway (+ .zip).
 # Bağlantı bilgisini geliştirme gizli ayarlarından (user-secrets) alıp appsettings.Production.json'a yazar; ekrana basmaz.
 $ErrorActionPreference = 'Stop'
 $kok = Resolve-Path "$PSScriptRoot\..\.."
@@ -18,7 +18,7 @@ $ayar = [ordered]@{
 }
 $ayar | ConvertTo-Json -Depth 4 | Set-Content "$cikti\appsettings.Production.json" -Encoding UTF8
 
-Copy-Item "$PSScriptRoot\kur.ps1", "$PSScriptRoot\kur.cmd", "$PSScriptRoot\kaldir.cmd" $cikti
+Copy-Item "$PSScriptRoot\kur.ps1", "$PSScriptRoot\kur.cmd", "$PSScriptRoot\kaldir.cmd", "$PSScriptRoot\guncelle.ps1", "$PSScriptRoot\guncelle.cmd" $cikti
 @"
 Karmobil yeni gateway - kurulum (ARACTAKIP, 10.58.27.158)
 
@@ -27,7 +27,7 @@ Karmobil yeni gateway - kurulum (ARACTAKIP, 10.58.27.158)
 3. Ekranda servis 'Running' gorunmeli.
 
 Kaldirmak icin: kaldir.cmd (yonetici olarak).
-Guncelleme: yeni paketle kur.cmd'yi tekrar calistirin.
+Guncelleme: KarmobilGateway.zip'i C:\KarmobilGateway icine kopyalayin, guncelle.cmd'yi yonetici olarak calistirin.
 appsettings.Production.json veritabani parolasini icerir; paylasmayin.
 "@ | Set-Content "$cikti\BENIOKU.txt" -Encoding UTF8
 

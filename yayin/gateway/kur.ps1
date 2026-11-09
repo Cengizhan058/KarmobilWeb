@@ -1,4 +1,4 @@
-# Karmobil yeni gateway kurulumu (ARACTAKIP, 10.58.27.158). Yönetici olarak: kur.cmd
+﻿# Karmobil yeni gateway kurulumu (ARACTAKIP, 10.58.27.158). Yönetici olarak: kur.cmd
 # Pasif çalışır: 6080 trafiğinin kopyasını okur, PostgreSQL'e (10.58.27.111) yazar. Delphi gateway'e dokunmaz.
 # Tekrar çalıştırılabilir (güncelleme): servisi durdurur, dosyaları yeniler, yeniden başlatır.
 $ErrorActionPreference = 'Stop'
@@ -17,7 +17,7 @@ if ((Resolve-Path $kaynak).Path.TrimEnd('\') -ieq $hedef) {
 } else {
     Write-Host "Dosyalar kopyalaniyor: $hedef"
     New-Item -ItemType Directory -Force $hedef | Out-Null
-    Get-ChildItem "$kaynak\*" -Exclude 'kur.ps1','kur.cmd','kaldir.cmd','BENIOKU.txt' | Copy-Item -Destination $hedef -Recurse -Force
+    Get-ChildItem "$kaynak\*" -Exclude 'kur.ps1','kur.cmd','BENIOKU.txt' | Copy-Item -Destination $hedef -Recurse -Force
 }
 
 if (-not (Get-Service $servis -ErrorAction SilentlyContinue)) {
