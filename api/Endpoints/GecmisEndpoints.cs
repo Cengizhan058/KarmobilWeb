@@ -166,15 +166,25 @@ public static class GecmisEndpoints
         return 2 * R * Math.Asin(Math.Min(1, Math.Sqrt(h)));
     }
 
+    // Eski gateway park halindeki aracın paketlerini çoğunlukla yazmaz: araç durunca saatlerce kayıt olmayabilir.
+    // İki kayıt arasında bu kadar boşluk varsa ve araç neredeyse yer değiştirmemişse aradaki süre de duraklamadır.
+    private static readonly TimeSpan BoslukDurakSuresi = TimeSpan.FromMinutes(3);
+    private const double BoslukDurakMetre = 300;
+
+    /// <summary>i → i+1 arası duraklama mı: kayıt hız 0 ya da uzun veri boşluğu + yerinde kalma.</summary>
+    private static bool DuragAn(List<GecmisNoktaDto> n, int i) =>
+        n[i].Hiz == 0 ||
+        (i + 1 < n.Count && n[i + 1].Zaman - n[i].Zaman >= BoslukDurakSuresi && Mesafe(n[i].Lat, n[i].Lon, n[i + 1].Lat, n[i + 1].Lon) <= BoslukDurakMetre);
+
     private static List<DuraklamaDto> Duraklar(List<GecmisNoktaDto> noktalar)
     {
         var sonuc = new List<DuraklamaDto>();
         var i = 0;
         while (i < noktalar.Count)
         {
-            if (noktalar[i].Hiz != 0) { i++; continue; }
+            if (!DuragAn(noktalar, i)) { i++; continue; }
             var bas = i;
-            while (i + 1 < noktalar.Count && noktalar[i + 1].Hiz == 0) i++;
+            while (i + 1 < noktalar.Count && DuragAn(noktalar, i + 1)) i++;
             // Duraklama, sonraki hareket kaydına kadar sürer (yoksa son kayda kadar).
             var bitisZamani = i + 1 < noktalar.Count ? noktalar[i + 1].Zaman : noktalar[i].Zaman;
             var dakika = (int)Math.Max(1, Math.Round((bitisZamani - noktalar[bas].Zaman).TotalMinutes));

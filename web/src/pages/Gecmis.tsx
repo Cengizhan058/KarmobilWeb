@@ -84,17 +84,18 @@ export default function Gecmis() {
     if (!veri) return []
     const n = veri.noktalar
     if (!parkGrupla) return n.map((x, i) => ({ tur: 'nokta', i, n: x }))
+    // Duraklamalar API'den (veri boşluğu olan parklar dahil). Kontak/alarm gibi olay kayıtları park sırasında da
+    // görünsün; düz "Park halinde" kayıtları duraklama satırında birleşir.
+    const durakBasi = new Map(veri.duraklar.map(d => [d.baslangic, d]))
     const sonuc: Satir[] = []
     for (let i = 0; i < n.length; i++) {
-      // Kontak/alarm gibi olay kayıtları park sırasında da görünsün; düz "Park halinde" kayıtları birleşir.
-      if (n[i].hiz === 0 && n[i].durum === 'Park halinde') {
-        let j = i
-        while (j + 1 < n.length && n[j + 1].hiz === 0 && n[j + 1].durum === 'Park halinde') j++
-        const bitisZamani = j + 1 < n.length ? n[j + 1].zaman : n[j].zaman
-        const dakika = Math.max(1, Math.round((new Date(bitisZamani).getTime() - new Date(n[i].zaman).getTime()) / 60000))
-        sonuc.push({ tur: 'durak', i, n: n[i], dakika })
-        i = j
-      } else sonuc.push({ tur: 'nokta', i, n: n[i] })
+      const d = durakBasi.get(n[i].zaman)
+      if (!d) { sonuc.push({ tur: 'nokta', i, n: n[i] }); continue }
+      // Hareketli son kayıttan sonra veri kesilmişse (park sırasında kayıt yok) o kayıt da görünür.
+      if (n[i].hiz !== 0 || n[i].durum !== 'Park halinde') sonuc.push({ tur: 'nokta', i, n: n[i] })
+      sonuc.push({ tur: 'durak', i, n: n[i], dakika: d.dakika })
+      const bitis = new Date(d.bitis).getTime()
+      while (i + 1 < n.length && new Date(n[i + 1].zaman).getTime() < bitis && n[i + 1].hiz === 0 && n[i + 1].durum === 'Park halinde') i++
     }
     return sonuc
   }, [veri, parkGrupla])
