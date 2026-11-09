@@ -51,6 +51,8 @@ public sealed class PasifDinleyici(IOptions<GatewayAyarlari> ayar, PaketIsleyici
                     {
                         isleyici.Temizle(TimeSpan.FromMinutes(30));
                         sonTemizlik = DateTime.UtcNow;
+                        log.LogInformation("Durum: paket {Paket}, geçersiz UDP {Gecersiz}, açık TCP akışı {Akis}",
+                            isleyici.PaketSayisi, isleyici.GecersizSayisi, isleyici.AcikAkis);
                     }
                 }
             }
