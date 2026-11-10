@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ChevronLeft, ChevronRight, Search, Play, Pause, SkipBack, FileSpreadsheet, Printer, Route, Gauge, Clock, ParkingSquare, MapPin,
+  ChevronLeft, ChevronRight, Search, Play, Pause, SkipBack, FileSpreadsheet, Printer, Route, Gauge, Clock, ParkingSquare, MapPin, X,
 } from 'lucide-react'
 import { api, type AracKonum, type Gecmis as GecmisVeri, type GecmisNokta } from '../api/client.ts'
 import GecmisHarita from '../components/GecmisHarita.tsx'
@@ -125,6 +125,10 @@ export default function Gecmis() {
       ]))
   }
 
+  // Uygulama içinden gelindiyse geri, adres doğrudan açıldıysa haritaya.
+  const navigate = useNavigate()
+  const kapat = () => { if ((window.history.state?.idx ?? 0) > 0) navigate(-1); else navigate('/') }
+
   const yazdir = () => { setSekme('liste'); setTimeout(() => window.print(), 100) }
 
   const gonder = (e: FormEvent) => { e.preventDefault(); listele() }
@@ -134,7 +138,10 @@ export default function Gecmis() {
     <div className="gecmis-sayfa">
       <aside className="gecmis-form">
         <form onSubmit={gonder}>
-          <h3>Geçmiş izleme</h3>
+          <div className="gecmis-baslik">
+            <h3>Geçmiş izleme</h3>
+            <button type="button" className="ikon-dugme" title="Kapat" onClick={kapat}><X size={18} /></button>
+          </div>
           <label className="alan">
             <span>Araç</span>
             <select className="secim" value={aracId ?? ''} onChange={e => setAracId(e.target.value ? Number(e.target.value) : null)}>

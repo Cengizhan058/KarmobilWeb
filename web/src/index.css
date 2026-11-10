@@ -407,7 +407,8 @@ input { font: inherit; }
 /* ---------------- Geçmiş izleme ---------------- */
 .gecmis-sayfa { display: flex; height: 100%; }
 .gecmis-form { width: 320px; flex: none; overflow-y: auto; padding: 16px; background: var(--yuzey); border-right: 1px solid var(--cizgi); }
-.gecmis-form h3 { margin: 0 0 14px; font-size: 17px; font-weight: 500; }
+.gecmis-form h3 { margin: 0; font-size: 17px; font-weight: 500; }
+.gecmis-baslik { display: flex; align-items: center; justify-content: space-between; margin: -4px -6px 10px 0; }
 .secim { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--cizgi); border-radius: 8px; background: var(--yuzey); color: var(--yazi); font: inherit; }
 .secim:focus { outline: none; border-color: var(--vurgu); box-shadow: 0 0 0 3px var(--vurgu-acik); }
 .gun-dugmeleri { display: flex; gap: 8px; margin-bottom: 12px; }
