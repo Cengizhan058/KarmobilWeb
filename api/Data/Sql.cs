@@ -123,6 +123,9 @@ public static class Sql
     public const string GecmisKonumlar = "EXEC reportPosNewKadranNoPoi @cihazid = @cihazId, @tarih1 = @t1, @tarih2 = @t2, @user_id = @kullaniciId";
     public const string GecmisKonumlarPoi = "EXEC reportPosNewKadran @cihazid = @cihazId, @tarih1 = @t1, @tarih2 = @t2, @user_id = @kullaniciId";
 
+    // Cihazın bağlantı kopukken belleğe alıp sonradan toplu gönderdiği kayıtlar (TRANSNO 999); eski gateway bunlara GPS saati yazar.
+    public const string GecmisKayitliIdler = "SELECT ID FROM konumlar WITH (NOLOCK) WHERE CIHAZID = @cihazId AND TARIH >= @t1 AND TARIH <= @t2 AND TRANSNO = 999";
+
     // data/_prcToplamMesafe.asp
     public const string AralikMesafe = "SELECT dbo.mesafeHesapla(@cihazId, @t1, @t2) AS MESAFE";
 

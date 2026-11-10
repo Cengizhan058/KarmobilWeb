@@ -47,6 +47,8 @@ public static class GecmisEndpoints
             var satirlar = (await db.SorguAsync(poi == true ? Sql.GecmisKonumlarPoi : Sql.GecmisKonumlar, p, ct))
                 .OrderBy(s => (DateTime)s["TARIH"]!).ThenBy(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToList();
             var mesafe = await db.TekDegerAsync<object>(Sql.AralikMesafe, p, ct);
+            var kayitli = (await db.SorguAsync(Sql.GecmisKayitliIdler, p, ct)).Select(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToHashSet();
+            satirlar = SirayaKoy(satirlar, kayitli);
 
             var noktalar = new List<GecmisNoktaDto>(satirlar.Count);
             var suruculer = new Dictionary<string, string?>();
@@ -100,6 +102,43 @@ public static class GecmisEndpoints
         })
         .WithTags("Geçmiş")
         .RequireAuthorization();
+    }
+
+    // Eski gateway canlı kayıtlara GPS saatini değil kendi işleme saatini yazar; yoğunlukta dakikalarca geç kalır.
+    // Belleğe alınıp sonradan gönderilen kayıtlara (TRANSNO 999) ise GPS saati yazılır. TARIH'e göre sıralayınca
+    // geç damgalanmış canlı kayıtlar ileri kayar, çizgi geri dönüp zikzak çizer. Bu yüzden iki dizi ayrı birleştirilir:
+    // canlılar geliş (ID) sırasıyla, kayıtlılar GPS saatiyle. Zaman kesin karar vermiyorsa son noktaya yakın olan alınır.
+    private static readonly TimeSpan AzamiGecikme = TimeSpan.FromMinutes(3);
+
+    private static List<Dictionary<string, object?>> SirayaKoy(List<Dictionary<string, object?>> satirlar, HashSet<long> kayitli)
+    {
+        if (kayitli.Count == 0) return satirlar;
+        long Id(Dictionary<string, object?> s) => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture);
+        DateTime Zaman(Dictionary<string, object?> s) => (DateTime)s["TARIH"]!;
+        double Uzaklik(Dictionary<string, object?> a, Dictionary<string, object?> b) => Mesafe(
+            Convert.ToDouble(a["Y"], CultureInfo.InvariantCulture), Convert.ToDouble(a["X"], CultureInfo.InvariantCulture),
+            Convert.ToDouble(b["Y"], CultureInfo.InvariantCulture), Convert.ToDouble(b["X"], CultureInfo.InvariantCulture));
+
+        var canli = satirlar.Where(s => !kayitli.Contains(Id(s))).OrderBy(Id).ToList();
+        var bellek = satirlar.Where(s => kayitli.Contains(Id(s))).ToList();   // TARIH (GPS) sırasında gelir
+        var sonuc = new List<Dictionary<string, object?>>(satirlar.Count);
+        int i = 0, j = 0;
+        while (i < canli.Count || j < bellek.Count)
+        {
+            bool canliAl;
+            if (j >= bellek.Count) canliAl = true;
+            else if (i >= canli.Count) canliAl = false;
+            else if (Zaman(canli[i]) <= Zaman(bellek[j])) canliAl = true;                       // damga gerçek zamandan önce olamaz
+            else if (Zaman(bellek[j]) < Zaman(canli[i]) - AzamiGecikme || sonuc.Count == 0) canliAl = false;
+            else canliAl = Uzaklik(sonuc[^1], canli[i]) <= Uzaklik(sonuc[^1], bellek[j]);
+            sonuc.Add(canliAl ? canli[i++] : bellek[j++]);
+        }
+
+        // Canlı kaydın gerçek zamanı damgasından sonra olamaz: sonraki noktadan geç görünen canlı kayıt ona çekilir.
+        for (var k = sonuc.Count - 2; k >= 0; k--)
+            if (!kayitli.Contains(Id(sonuc[k])) && Zaman(sonuc[k]) > Zaman(sonuc[k + 1]))
+                sonuc[k]["TARIH"] = Zaman(sonuc[k + 1]);
+        return sonuc;
     }
 
     // _raporKonum.asp d_txt kuralı.
