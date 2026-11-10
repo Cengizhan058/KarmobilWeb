@@ -7,11 +7,12 @@ namespace Karmobil.Api.Raporlar;
 /// Kullanıcının (userclients) aktif araçlarının son durumunu listeler. Eski ekranda araç/tarih seçimi yoktu;
 /// üst menüdeki filo (groupId) ve durum süzgeci (filterId) parametre olarak gelir.
 /// Durum kuralı: son sinyal 24 saatten eskiyse "Veri Yok", hız &lt; 5 ise kontağa göre Rolanti/Park, değilse Hareketli.
+/// Sinyal zamanı, hız, kontak ve km sayacı yeni gateway'in cihaz_durum tablosu daha yeniyse oradan (bkz. CanliDurum).
 /// </summary>
 public sealed class SonKonumRaporu : IRapor
 {
     private const string Sorgu = """
-        SELECT c.ID, c.PLAKA, c.DVRIPNO, c.KONTROLTARIH,
+        SELECT c.ID, c.CIHAZID, c.PLAKA, c.DVRIPNO, c.KONTROLTARIH, c.SKTARIH, c.SKMESAFE, c.KONTAK,
                dbo.kadranKm(c.CIHAZID) AS KADRAN_KM,
                (CASE WHEN ABS(DATEDIFF(hour, c.KONTROLTARIH, GETDATE())) > 24 THEN 'Veri Yok'
                      ELSE CASE WHEN c.CURRENTSPEED < 5 THEN CASE WHEN c.KONTAK = '1' THEN 'Rolanti' ELSE 'Park' END
@@ -59,9 +60,16 @@ public sealed class SonKonumRaporu : IRapor
             ["grupId"] = grupId,
         }, ct);
 
+        var canli = istek.Pg is { } pg
+            ? await CanliDurum.OkuAsync(pg, kayitlar.Select(k => (k["CIHAZID"] as string ?? "").Trim()), ct)
+            : null;
+        var simdi = DateTime.Now;
+
         var satirlar = new List<Dictionary<string, object?>>();
         foreach (var k in kayitlar)
         {
+            if (canli?.GetValueOrDefault((k["CIHAZID"] as string ?? "").Trim()) is { } d) CanliUygula(k, d, simdi);
+
             var hizHam = k["CURRENTSPEED"] is { } h ? Convert.ToInt64(h) : 0L;
             var konum = RaporYardimci.Metin(k["KONUM"]);
             if ((k["HATA"] as string)?.Trim() == "9") konum = "GPRS Bağlantı Hatası";
@@ -99,6 +107,9 @@ public sealed class SonKonumRaporu : IRapor
             });
         }
 
+        // Eski sıra (KONTROLTARIH azalan) yeni gateway'in sinyal zamanıyla yeniden kurulur.
+        if (canli is not null) satirlar = satirlar.OrderByDescending(s => s["tarih"] as DateTime?).ToList();
+
         return new RaporSonuc(
             [
                 new("tarih", "Tarih", "tarih"),
@@ -112,6 +123,32 @@ public sealed class SonKonumRaporu : IRapor
                 new("dvr", "DVR"),
             ],
             satirlar);
+    }
+
+    /// <summary>
+    /// Yeni gateway'in son durumu: sinyal zamanı daha yeniyse KONTROLTARIH, konumu eski kaydın gecikme payı içinde ya da
+    /// daha yeniyse hız/kontak ve km sayacı (KADRAN_KM = eski kadran + sayaç farkı) güncellenir, DURUM yeniden hesaplanır.
+    /// </summary>
+    private static void CanliUygula(Dictionary<string, object?> k, Dictionary<string, object?> d, DateTime simdi)
+    {
+        if (d["son_sinyal"] is DateTime sinyal && (k["KONTROLTARIH"] is not DateTime eski || sinyal > eski))
+            k["KONTROLTARIH"] = sinyal;
+        if (d["konum_tarih"] is DateTime konumTarihi &&
+            (k["SKTARIH"] is not DateTime skTarih || konumTarihi >= skTarih - CanliDurum.EskiGecikmePayi))
+        {
+            k["CURRENTSPEED"] = d["hiz"] is null ? 0 : Convert.ToInt64(d["hiz"]);
+            if (d["kontak"] is bool kontak) k["KONTAK"] = kontak ? "1" : "0";
+            if (d["km"] is { } km && RaporYardimci.Ondalik(k["SKMESAFE"]) is { } skMesafe && RaporYardimci.Ondalik(k["KADRAN_KM"]) is { } kadran)
+            {
+                var fark = (Convert.ToDouble(km) * 1000 - skMesafe) / 1000;
+                if (fark > 0) k["KADRAN_KM"] = Math.Round(kadran + fark);
+            }
+        }
+
+        var hiz = Convert.ToInt64(k["CURRENTSPEED"] ?? 0);
+        k["DURUM"] = k["KONTROLTARIH"] is not DateTime t || Math.Abs((simdi - t).TotalHours) > 24 ? "Veri Yok"
+            : hiz < 5 ? ((k["KONTAK"]?.ToString() ?? "").Trim() == "1" ? "Rolanti" : "Park")
+            : "Hareketli";
     }
 
     /// <summary>Eski zamanCevir3: dakikayı "X sa Y dk " biçimine çevirir.</summary>

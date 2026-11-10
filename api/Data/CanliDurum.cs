@@ -14,23 +14,31 @@ public static class CanliDurum
         SELECT cihaz_id,
                son_sinyal AT TIME ZONE 'Europe/Istanbul'  AS son_sinyal,
                konum_tarih AT TIME ZONE 'Europe/Istanbul' AS konum_tarih,
-               enlem, boylam, hiz, yon, kontak
+               enlem, boylam, hiz, yon, kontak, km
         FROM cihaz_durum WHERE cihaz_id = ANY(@idler)
         """;
 
     // Eski gateway TARIH'e kendi işleme saatini yazar (gerçek andan geç); bu payın içindeki eski konum yeniyi geçemez.
-    private static readonly TimeSpan EskiGecikmePayi = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan EskiGecikmePayi = TimeSpan.FromMinutes(10);
     // Sql.AracKonumlari'ndaki DURUM kuralı: 24 dakikadır sinyal yoksa "Veri yok".
     private static readonly TimeSpan VeriYokSuresi = TimeSpan.FromMinutes(24);
+
+    /// <summary>
+    /// Cihazların cihaz_durum satırları (son_sinyal, konum_tarih yerel saat; enlem, boylam, hiz, yon, kontak, km),
+    /// cihaz kimliğine göre. Tanımlı değilse ya da ulaşılamazsa null.
+    /// </summary>
+    public static async Task<Dictionary<string, Dictionary<string, object?>>?> OkuAsync(PgDb pg, IEnumerable<string> cihazlar, CancellationToken ct)
+    {
+        var idler = cihazlar.Distinct().ToArray();
+        if (idler.Length == 0 || !pg.Kullanilabilir) return null;
+        var satirlar = await pg.SorguAsync(Sorgu, p => p.AddWithValue("idler", NpgsqlDbType.Array | NpgsqlDbType.Text, idler), ct);
+        return satirlar?.ToDictionary(s => (string)s["cihaz_id"]!);
+    }
 
     public static async Task<List<AracKonumDto>> UygulaAsync(List<AracKonumDto> araclar, PgDb pg, CancellationToken ct)
     {
         if (araclar.Count == 0) return araclar;
-        var satirlar = await pg.SorguAsync(Sorgu,
-            p => p.AddWithValue("idler", NpgsqlDbType.Array | NpgsqlDbType.Text, araclar.Select(a => a.CihazId).Distinct().ToArray()), ct);
-        if (satirlar is null) return araclar;
-
-        var durumlar = satirlar.ToDictionary(s => (string)s["cihaz_id"]!);
+        if (await OkuAsync(pg, araclar.Select(a => a.CihazId), ct) is not { } durumlar) return araclar;
         var simdi = DateTime.Now;
         return araclar.Select(a =>
         {

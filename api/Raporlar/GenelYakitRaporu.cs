@@ -1,4 +1,4 @@
-using Karmobil.Api.Data;
+﻿using Karmobil.Api.Data;
 
 namespace Karmobil.Api.Raporlar;
 
@@ -12,15 +12,10 @@ namespace Karmobil.Api.Raporlar;
 public sealed class GenelYakitRaporu : IRapor
 {
     private const string Sorgu = """
-        DECLARE @g1 date = CAST(@t1 AS date), @g2 date = CAST(@t2 AS date);
-        SELECT c.ID, c.PLAKA, y.LITRE, y.TUTAR, (m2.MAXM - m1.MINM) / 1000 AS KM
+        SELECT c.ID, c.CIHAZID, c.PLAKA, y.LITRE, y.TUTAR
         FROM clients c WITH (NOLOCK)
         CROSS APPLY (SELECT SUM(LITRE) AS LITRE, SUM(FIYAT) AS TUTAR FROM fms_yakit WITH (NOLOCK)
                      WHERE CIHAZID = c.CIHAZID AND TARIH BETWEEN @t1 AND @t2) y
-        OUTER APPLY (SELECT TOP 1 MINM FROM mesafe WITH (NOLOCK)
-                     WHERE CIHAZID = c.CIHAZID AND TARIH BETWEEN @g1 AND @g2 ORDER BY TARIH) m1
-        OUTER APPLY (SELECT TOP 1 MAXM FROM mesafe WITH (NOLOCK)
-                     WHERE CIHAZID = c.CIHAZID AND TARIH BETWEEN @g1 AND @g2 ORDER BY TARIH DESC) m2
         WHERE c.ID IN ({0}) AND y.LITRE > 0
         """;
 
@@ -44,7 +39,10 @@ public sealed class GenelYakitRaporu : IRapor
             foreach (var k in await db.SorguAsync(string.Format(Sorgu, string.Join(",", adlar)), p, ct))
             {
                 var litre = RaporYardimci.Ondalik(k["LITRE"]) ?? 0;
-                var km = Math.Max(0, Math.Round(RaporYardimci.Ondalik(k["KM"]) ?? 0));
+                // Mesafe tablosundan (yeni gateway günlerinde PostgreSQL karşılığı): ilk günün MINM'i, son günün MAXM'i.
+                var gunler = await PgOzet.GunlukMesafeAsync(istek.Pg, db, (k["CIHAZID"] as string ?? "").Trim(), istek.Baslangic!.Value, istek.Bitis!.Value, ct);
+                var km = gunler.Count == 0 ? 0
+                    : Math.Max(0, Math.Round(((RaporYardimci.Ondalik(gunler[^1]["MAXM"]) ?? 0) - (RaporYardimci.Ondalik(gunler[0]["MINM"]) ?? 0)) / 1000));
                 satirlar.Add(new()
                 {
                     ["plaka"] = RaporYardimci.Metin(k["PLAKA"]),

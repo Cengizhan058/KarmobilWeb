@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Karmobil.Api.Data;
 
 namespace Karmobil.Api.Raporlar;
@@ -6,13 +6,10 @@ namespace Karmobil.Api.Raporlar;
 /// <summary>
 /// Günlük aktivite raporu (eski: data/_raporGunlukAktivite2.asp, _forms_raporAktivite2.asp; istemci report_activity).
 /// Başlangıçtan itibaren her gün için [gün + başlangıç saati, gün + bitiş saati] aralığında (bitiş saati başlangıçtan
-/// önce/eşitse ertesi güne taşar) her araç için reportActivity yordamı çağrılır. Sonda toplam mesafe satırı. En fazla 31 gün.
+/// önce/eşitse ertesi güne taşar) her araç için reportActivity yordamı (yeni gateway aralığında PostgreSQL karşılığı, PgOzet) çağrılır. Sonda toplam mesafe satırı. En fazla 31 gün.
 /// </summary>
 public sealed class GunlukAktiviteRaporu : IRapor
 {
-    // Eski kod: reportActivity('cihazid','tarih1','tarih2') — parametre adları bilinmediği için konumsal geçilir.
-    private const string Sorgu = "EXEC reportActivity @cihazId, @t1, @t2";
-
     public string Kod => "report_activity";
     public string Baslik => "Günlük Aktivite Raporu";
     public AracSecimi Arac => AracSecimi.Cok;
@@ -42,12 +39,7 @@ public sealed class GunlukAktiviteRaporu : IRapor
 
             foreach (var arac in araclar)
             {
-                var kayitlar = await db.SorguAsync(Sorgu, new Dictionary<string, object?>
-                {
-                    ["cihazId"] = arac.CihazId,
-                    ["t1"] = RaporIstegi.SqlTarih(ilk),
-                    ["t2"] = RaporIstegi.SqlTarih(son),
-                }, ct);
+                var kayitlar = await PgOzet.AktiviteAsync(istek.Pg, db, arac.CihazId, ilk, son, ct);
 
                 foreach (var k in kayitlar)
                 {

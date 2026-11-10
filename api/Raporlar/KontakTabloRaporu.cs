@@ -1,4 +1,4 @@
-using Karmobil.Api.Data;
+﻿using Karmobil.Api.Data;
 
 namespace Karmobil.Api.Raporlar;
 
@@ -9,14 +9,6 @@ namespace Karmobil.Api.Raporlar;
 /// </summary>
 public sealed class KontakTabloRaporu : IRapor
 {
-    private const string Sorgu = """
-        SELECT TARIH,
-               CONCAT(ISNULL(CONVERT(varchar, ILKKONTAKAC, 108), '??:??:??'), ' - ',
-                      ISNULL(CONVERT(varchar, SONKONTAKKAPAT, 108), '??:??:??')) AS ILKKONTAK
-        FROM mesafe WITH (NOLOCK)
-        WHERE CIHAZID = @cihazId AND TARIH BETWEEN @t1 AND @t2
-        """;
-
     public string Kod => "report_kontak_tbl";
     public string Baslik => "İlk/Son Kontak Raporu";
     public AracSecimi Arac => AracSecimi.Cok;
@@ -44,16 +36,14 @@ public sealed class KontakTabloRaporu : IRapor
         var satirlar = new List<Dictionary<string, object?>>();
         foreach (var arac in await RaporAracKunyesi.GetirAsync(istek, db, ct))
         {
-            var kayitlar = await db.SorguAsync(Sorgu, new Dictionary<string, object?>
-            {
-                ["cihazId"] = arac.CihazId, ["t1"] = bas, ["t2"] = bit,
-            }, ct);
+            var kayitlar = await PgOzet.GunlukMesafeAsync(istek.Pg, db, arac.CihazId, bas, bit, ct);
 
             // Eski kodda gün başına sorgu vardı; aynı güne birden çok kayıt düşerse sonuncusu geçerliydi.
+            // Eski biçim: "ilk kontak açma - son kontak kapama" (HH:mm:ss), bilinmeyen "??:??:??".
             var gunluk = new Dictionary<DateTime, string?>();
             foreach (var k in kayitlar)
                 if (k["TARIH"] is DateTime t)
-                    gunluk[t.Date] = k["ILKKONTAK"] as string;
+                    gunluk[t.Date] = $"{Saat(k["ILKKONTAKAC"])} - {Saat(k["SONKONTAKKAPAT"])}";
 
             var satir = new Dictionary<string, object?>
             {
@@ -70,6 +60,8 @@ public sealed class KontakTabloRaporu : IRapor
 
         return new RaporSonuc(kolonlar, satirlar);
     }
+
+    private static string Saat(object? v) => v is DateTime d ? d.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) : "??:??:??";
 
     private static string GunAnahtari(DateTime g) => "g" + g.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
 }

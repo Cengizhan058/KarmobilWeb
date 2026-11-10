@@ -1,4 +1,4 @@
-using Karmobil.Api.Data;
+﻿using Karmobil.Api.Data;
 
 namespace Karmobil.Api.Raporlar;
 
@@ -12,9 +12,6 @@ public sealed class HavuzRaporu : IRapor
 {
     // {araclar} yerine yalnızca parametre adları (@a0,@a1,...) yazılır; değerler parametre olarak gider.
     private const string FiloSorgu = "SELECT c.ID, dbo.filoBul(@kullaniciId, c.ID) AS FILO FROM clients c WITH (NOLOCK) WHERE c.ID IN ({araclar})";
-
-    // Eski kod: reportActivity('imei','tarih1','tarih2') — parametreler sırayla.
-    private const string Sorgu = "EXEC reportActivity @cihazId, @t1, @t2";
 
     public string Kod => "report_havuz";
     public string Baslik => "Havuz Verimlilik Raporu";
@@ -41,16 +38,12 @@ public sealed class HavuzRaporu : IRapor
         var filolar = (await db.SorguAsync(FiloSorgu.Replace("{araclar}", string.Join(",", adlar)), filoParam, ct))
             .ToDictionary(s => Convert.ToInt32(s["ID"]), s => RaporYardimci.Metin(s.GetValueOrDefault("FILO")));
 
-        var t1 = RaporIstegi.SqlTarih(bas);
-        var t2 = RaporIstegi.SqlTarih(bit);
         var satirlar = new List<Dictionary<string, object?>>();
 
         foreach (var arac in araclar)
         {
-            var kayitlar = await db.SorguAsync(Sorgu, new Dictionary<string, object?>
-            {
-                ["cihazId"] = arac.CihazId, ["t1"] = t1, ["t2"] = t2,
-            }, ct);
+            // reportActivity (yeni gateway aralığında PostgreSQL karşılığı).
+            var kayitlar = await PgOzet.AktiviteAsync(istek.Pg, db, arac.CihazId, bas, bit, ct);
 
             foreach (var k in kayitlar)
             {

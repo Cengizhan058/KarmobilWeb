@@ -17,7 +17,7 @@ public static class PgGecmis
     // Adres kolonları: geçmiş yordamı konumx, rapor yordamları KONUM (POI'li park yordamı ayrıca KONUMX) döndürür.
     private static readonly string[] AdresKolonlari = ["konumx", "KONUM"];
     // Eşsiz noktada da korunan araç kolonları.
-    private static readonly string[] AracKolonlari = ["PLAKA", "CLID", "CIHAZID", "CLIENTID"];
+    private static readonly string[] AracKolonlari = ["PLAKA", "CLID", "CIHAZID", "CLIENTID", "SOFOR"];
 
     private const string Sorgu = """
         SELECT id, tarih AT TIME ZONE 'Europe/Istanbul' AS tarih, enlem, boylam, hiz, yon, kontak, rapor_kodu, alarm, durum, km

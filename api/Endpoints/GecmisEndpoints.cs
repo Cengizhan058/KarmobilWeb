@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.RegularExpressions;
 using Karmobil.Api.Auth;
 using Karmobil.Api.Data;
@@ -44,7 +44,9 @@ public static class GecmisEndpoints
             };
 
             var yordam = poi == true ? Sql.GecmisKonumlarPoi : Sql.GecmisKonumlar;
-            var mesafe = await db.TekDegerAsync<object>(Sql.AralikMesafe, p, ct);
+            // Toplam mesafe: yeni gateway kapsıyorsa PostgreSQL'den (sayaç farkı), değilse dbo.mesafeHesapla.
+            var mesafe = await PgOzet.AralikMesafeAsync(pg, cihazId, baslangic, bitis, ct)
+                ?? await db.TekDegerAsync<object>(Sql.AralikMesafe, p, ct);
 
             // Yeni gateway'in kapsadığı aralıkta noktalar PostgreSQL'den (doğru GPS saati); eski satırlar adres/sürücü/ısı/kadran için.
             List<Dictionary<string, object?>>? satirlar = null;

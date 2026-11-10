@@ -7,30 +7,21 @@ namespace Karmobil.Api.Raporlar;
 /// Tek aracın konumlar kayıtları; kontak / hız / ısı / olay-alarm koduna göre süzülür,
 /// kullanıcının seçtiği başlıklar (beyaz listeden) gösterilir. İstemci sınırı 7 gün (fark &gt; 7).
 /// Eski status_data / fields_data (chr(1) ayrılmış) yerine formdaki her onay kutusu ayrı parametredir.
+/// Kayıtlar <see cref="RaporKonumlari"/> ile okunur (yeni gateway aralığı PostgreSQL'den); süzme eski SQL koşullarıyla
+/// aynı anlamda bellekte yapılır (NULL hız/ısı koşulu sağlamaz).
 /// </summary>
 public sealed class EsnekRaporu : IRapor
 {
     // Tüm başlık kolonları her zaman okunur; gösterilecekler aşağıdaki beyaz listeyle seçilir.
-    // Koşul parçaları yalnızca bu dosyadaki sabitlerden eklenir, değerler parametredir.
+    // DURUM eski sorguda CASE ile hesaplanıyordu; yeni gateway satırlarında da geçerli olsun diye satırdan hesaplanır.
     private const string Sorgu = """
-        SELECT K.ID, K.X AS lng, K.Y AS lat,
-               K.TARIH, C.PLAKA, K.CIHAZID, C.SOFOR, K.KONUM,
-               (CASE WHEN K.HIZ < 6 THEN CASE WHEN K.kontak = '1' THEN 'Rolanti' ELSE 'Park' END ELSE 'Hareketli' END) AS DURUM,
+        SELECT K.ID, K.TARIH, C.PLAKA, K.CIHAZID, C.SOFOR, K.KONUM,
                K.KONTAK, K.HIZ, K.Y, K.X, K.ISI, K.RAPORKODU, K.ALARM
         FROM clients C WITH (NOLOCK), konumlar K WITH (NOLOCK)
         WHERE K.CIHAZID = C.CIHAZID AND C.STATUS = 1 AND C.CIHAZID = @cihazId
           AND K.TARIH BETWEEN CONVERT(smalldatetime, @t1, 120) AND CONVERT(smalldatetime, @t2, 120)
+        ORDER BY K.TARIH
         """;
-
-    private const string KontakKosulu = " AND K.kontak = @kontak";
-    private const string HizKucuk = " AND K.HIZ < @hiz";
-    private const string HizEsit = " AND K.HIZ = @hiz";
-    private const string HizBuyuk = " AND K.HIZ > @hiz";
-    private const string IsiKucuk = " AND K.ISI < @isi";
-    private const string IsiEsit = " AND K.ISI = @isi";
-    private const string IsiBuyuk = " AND K.ISI > @isi";
-    private const string RaporKoduKosulu = " AND RAPORKODU IN (@@KODLAR@@)";
-    private const string Siralama = " ORDER BY TARIH DESC";
 
     /// <summary>Olay/alarm onay kutuları → RAPORKODU değerleri (eski: 'VZ' → 'VZ','VM','AH').</summary>
     private static readonly (string Ad, string Baslik, string[] Kodlar)[] Durumlar =
@@ -97,53 +88,55 @@ public sealed class EsnekRaporu : IRapor
         if (kodlar.Count == 0)
             return new RaporSonuc(kolonlar, [], "En az 1 adet araç durumu veya alarm seçmelisiniz.");
 
-        var prm = new Dictionary<string, object?>
-        {
-            ["cihazId"] = istek.Araclar[0].CihazId,
-            ["t1"] = RaporIstegi.SqlTarih(istek.Baslangic!.Value),
-            ["t2"] = RaporIstegi.SqlTarih(istek.Bitis!.Value),
-        };
-        var sql = new System.Text.StringBuilder(Sorgu);
-
         // Kontak: eski K.kontak='<cint(kontak)>' (metin karşılaştırma).
+        int? kontakSecim = null;
         var kontak = istek.Deger("kontak") ?? "all";
         if (kontak != "all")
         {
             if (TamSayi(kontak) is not { } kt) return new RaporSonuc(kolonlar, [], "Geçersiz kontak seçimi.");
-            sql.Append(KontakKosulu);
-            prm["kontak"] = kt.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            kontakSecim = kt;
         }
 
-        var hizKosul = (istek.Deger("hiz2") ?? "all") switch { "0" => HizKucuk, "1" => HizEsit, "2" => HizBuyuk, _ => null };
-        if (hizKosul is not null)
+        var hizKarsilastir = istek.Deger("hiz2") ?? "all";
+        var hizEsik = 0;
+        if (hizKarsilastir is "0" or "1" or "2")
         {
             if (TamSayi(istek.Deger("hiz")) is not { } hiz) return new RaporSonuc(kolonlar, [], "Hız değeri giriniz.");
-            sql.Append(hizKosul);
-            prm["hiz"] = hiz;
+            hizEsik = hiz;
         }
 
-        var isiKosul = (istek.Deger("isi2") ?? "all") switch { "0" => IsiKucuk, "1" => IsiEsit, "2" => IsiBuyuk, _ => null };
-        if (isiKosul is not null)
+        var isiKarsilastir = istek.Deger("isi2") ?? "all";
+        var isiEsik = 0;
+        if (isiKarsilastir is "0" or "1" or "2")
         {
             if (TamSayi(istek.Deger("isi")) is not { } isi) return new RaporSonuc(kolonlar, [], "Isı değeri giriniz.");
-            sql.Append(isiKosul);
-            prm["isi"] = isi;
+            isiEsik = isi;
         }
 
-        var kodAdlari = new List<string>(kodlar.Count);
-        for (var i = 0; i < kodlar.Count; i++)
+        var arac = istek.Araclar[0];
+        var kayitlar = await RaporKonumlari.OkuAsync(istek, db, Sorgu, new Dictionary<string, object?>
         {
-            prm["r" + i] = kodlar[i];
-            kodAdlari.Add("@r" + i);
-        }
-        sql.Append(RaporKoduKosulu.Replace("@@KODLAR@@", string.Join(",", kodAdlari)));
-        sql.Append(Siralama);
+            ["cihazId"] = arac.CihazId,
+            ["t1"] = RaporIstegi.SqlTarih(istek.Baslangic!.Value),
+            ["t2"] = RaporIstegi.SqlTarih(istek.Bitis!.Value),
+        }, arac.CihazId, ct);
 
-        var kayitlar = await db.SorguAsync(sql.ToString(), prm, ct);
-        var satirlar = new List<Dictionary<string, object?>>(kayitlar.Count);
+        var kodKumesi = kodlar.ToHashSet();
+        var satirlar = new List<Dictionary<string, object?>>();
 
-        foreach (var k in kayitlar)
+        // Eski sıralama: TARIH azalan.
+        for (var i = kayitlar.Count - 1; i >= 0; i--)
         {
+            var k = kayitlar[i];
+            if (!kodKumesi.Contains((k["RAPORKODU"] as string ?? "").Trim())) continue;
+            var kontakDeger = TamSayi(Convert.ToString(k["KONTAK"], System.Globalization.CultureInfo.InvariantCulture));
+            if (kontakSecim is not null && kontakDeger != kontakSecim) continue;
+            if (!Karsilastir(RaporYardimci.Ondalik(k["HIZ"]), hizKarsilastir, hizEsik)) continue;
+            if (!Karsilastir(RaporYardimci.Ondalik(k["ISI"]), isiKarsilastir, isiEsik)) continue;
+
+            // Eski: CASE WHEN HIZ < 6 THEN (kontak = '1' ? 'Rolanti' : 'Park') ELSE 'Hareketli'.
+            k["DURUM"] = (RaporYardimci.Ondalik(k["HIZ"]) ?? 0) < 6 ? (kontakDeger == 1 ? "Rolanti" : "Park") : "Hareketli";
+
             var satir = new Dictionary<string, object?>();
             foreach (var a in secilenAlanlar)
             {
@@ -156,12 +149,21 @@ public sealed class EsnekRaporu : IRapor
                     _ => RaporYardimci.Metin(v),
                 };
             }
-            satir["koordinat"] = RaporYardimci.Koordinat(k["lat"], k["lng"]);
+            satir["koordinat"] = RaporYardimci.Koordinat(k["Y"], k["X"]);
             satirlar.Add(satir);
         }
 
         return new RaporSonuc(kolonlar, satirlar);
     }
+
+    /// <summary>Eski SQL koşulu: 0 &lt;, 1 =, 2 &gt;; diğerleri koşulsuz. Değer NULL ise koşul sağlanmaz.</summary>
+    private static bool Karsilastir(double? deger, string karsilastirma, int esik) => karsilastirma switch
+    {
+        "0" => deger < esik,
+        "1" => deger == esik,
+        "2" => deger > esik,
+        _ => true,
+    };
 
     private static string? KontakMetni(object? v)
     {

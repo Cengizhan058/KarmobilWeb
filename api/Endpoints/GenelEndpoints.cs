@@ -1,4 +1,4 @@
-using Karmobil.Api.Auth;
+﻿using Karmobil.Api.Auth;
 using Karmobil.Api.Data;
 using Karmobil.Api.Raporlar;
 
@@ -41,7 +41,7 @@ public static class GenelEndpoints
 
     // Bugünkü mesafe (mesafe tablosu, metre): araç başına; mesai içi MESAI (-1 = mesai tanımsız → 0).
     private const string Mesafeler = $"""
-        SELECT c.ID, c.PLAKA, m.MAXM - m.MINM AS MESAFE, CASE WHEN m.MESAI = -1 THEN 0 ELSE m.MESAI END AS MESAI
+        SELECT c.ID, c.CIHAZID, c.PLAKA, m.MAXM - m.MINM AS MESAFE, CASE WHEN m.MESAI = -1 THEN 0 ELSE m.MESAI END AS MESAI
         FROM mesafe m WITH (NOLOCK)
         JOIN clients c WITH (NOLOCK) ON c.CIHAZID = m.CIHAZID AND c.STATUS = 1 AND c.ID IN ({Araclarim})
         WHERE m.TARIH = CONVERT(date, GETDATE())
@@ -81,7 +81,7 @@ public static class GenelEndpoints
     {
         var g = app.MapGroup("/api").RequireAuthorization();
 
-        g.MapGet("/gostergeler", (HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => Kullanici(h, o, ct, async k =>
+        g.MapGet("/gostergeler", (HttpContext h, OturumServisi o, SqlDb db, PgDb pg, CancellationToken ct) => Kullanici(h, o, ct, async k =>
         {
             var p = P(k);
             var durumT = db.TekSatirAsync(GenelDurum, p, ct);
@@ -93,12 +93,15 @@ public static class GenelEndpoints
             var d = durumT.Result;
             int Say(string ad) => d?[ad] is null ? 0 : Convert.ToInt32(d[ad]);
 
+            // Toplam km yeni gateway kapsıyorsa PostgreSQL'den (mesai içi km şimdilik eski tablodan, toplamla sınırlı).
+            var pgMesafe = await PgOzet.BugunMesafeleriAsync(pg, mesafeT.Result.Select(s => (s["CIHAZID"] as string ?? "").Trim()), ct);
             // Sayaç sıfırlanmış / bozuk günlerde fark eksi olabilir; 0 sayılır.
             var mesafe = mesafeT.Result.Select(s => new
             {
                 id = Convert.ToInt32(s["ID"]),
                 plaka = RaporYardimci.Metin(s["PLAKA"]),
-                km = Math.Max(0, (RaporYardimci.Ondalik(s["MESAFE"]) ?? 0) / 1000),
+                km = Math.Max(0, (pgMesafe is null ? RaporYardimci.Ondalik(s["MESAFE"]) ?? 0
+                    : pgMesafe.GetValueOrDefault((s["CIHAZID"] as string ?? "").Trim())) / 1000),
                 mesaiKm = Math.Max(0, (RaporYardimci.Ondalik(s["MESAI"]) ?? 0) / 1000),
             }).ToList();
             var hiz = hizT.Result.Select(s => new

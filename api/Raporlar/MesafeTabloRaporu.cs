@@ -1,4 +1,4 @@
-using Karmobil.Api.Data;
+﻿using Karmobil.Api.Data;
 
 namespace Karmobil.Api.Raporlar;
 
@@ -10,15 +10,6 @@ namespace Karmobil.Api.Raporlar;
 /// </summary>
 public sealed class MesafeTabloRaporu : IRapor
 {
-    private const string Sorgu = """
-        SELECT TARIH,
-               (MAXM - MINM) AS TOPLAM,
-               (CASE WHEN MESAI < 0 THEN 0 ELSE MESAI END) AS MICI,
-               (MAXM - MINM) - (CASE WHEN MESAI < 0 THEN 0 ELSE MESAI END) AS MDISI
-        FROM mesafe WITH (NOLOCK)
-        WHERE CIHAZID = @cihazId AND TARIH BETWEEN @t1 AND @t2
-        """;
-
     public string Kod => "report_distance_tbl";
     public string Baslik => "Aylık KM Raporu";
     public AracSecimi Arac => AracSecimi.Cok;
@@ -37,7 +28,7 @@ public sealed class MesafeTabloRaporu : IRapor
 
     public async Task<RaporSonuc> CalistirAsync(RaporIstegi istek, SqlDb db, CancellationToken ct)
     {
-        var kolon = istek.Deger("kmType") switch { "mici" => "MICI", "mdisi" => "MDISI", _ => "TOPLAM" };
+        var tur = istek.Deger("kmType");
         var bas = istek.Baslangic!.Value.Date;
         var bit = istek.Bitis!.Value.Date;
         var gunler = Enumerable.Range(0, (int)Math.Abs((bit - bas).TotalDays) + 1).Select(i => bas.AddDays(i)).ToList();
@@ -56,16 +47,18 @@ public sealed class MesafeTabloRaporu : IRapor
         var satirlar = new List<Dictionary<string, object?>>();
         foreach (var arac in await RaporAracKunyesi.GetirAsync(istek, db, ct))
         {
-            var kayitlar = await db.SorguAsync(Sorgu, new Dictionary<string, object?>
-            {
-                ["cihazId"] = arac.CihazId, ["t1"] = bas, ["t2"] = bit,
-            }, ct);
+            var kayitlar = await PgOzet.GunlukMesafeAsync(istek.Pg, db, arac.CihazId, bas, bit, ct);
 
             // Eski kodda gün başına sorgu vardı; aynı güne birden çok kayıt düşerse sonuncusu geçerliydi.
+            // toplam = MAXM - MINM, mesai içi = MESAI (negatifse 0), mesai dışı = toplam - mesai içi.
             var gunluk = new Dictionary<DateTime, double>();
             foreach (var k in kayitlar)
                 if (k["TARIH"] is DateTime t)
-                    gunluk[t.Date] = RaporYardimci.Ondalik(k[kolon]) ?? 0;
+                {
+                    var toplam = (RaporYardimci.Ondalik(k["MAXM"]) ?? 0) - (RaporYardimci.Ondalik(k["MINM"]) ?? 0);
+                    var mici = Math.Max(0, RaporYardimci.Ondalik(k["MESAI"]) ?? 0);
+                    gunluk[t.Date] = tur switch { "mici" => mici, "mdisi" => toplam - mici, _ => toplam };
+                }
 
             var satir = new Dictionary<string, object?>
             {

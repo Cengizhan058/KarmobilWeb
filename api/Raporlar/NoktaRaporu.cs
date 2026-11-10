@@ -6,7 +6,7 @@ namespace Karmobil.Api.Raporlar;
 /// Nokta/POI raporu (eski: data/_raporNokta.asp, form report_poi() içinde).
 /// Kullanıcının nokta gruplarındaki (layers → userpoints) noktalara araçların varış/ayrılış zamanları.
 /// Konum noktaya X ve Y'de 0.0005'ten yakınsa varış; varıştan sonra X VE Y'de 0.0005'ten uzaksa ayrılış.
-/// Sunucu sınırı (rLimit) 3 gün.
+/// Sunucu sınırı (rLimit) 3 gün. Yeni gateway aralığındaki konumlar PostgreSQL'den (GPS saati, park paketleri dahil).
 /// </summary>
 public sealed class NoktaRaporu : IRapor
 {
@@ -106,7 +106,7 @@ public sealed class NoktaRaporu : IRapor
             }
             var sql = KonumSorgu.Replace("@@ARACLAR@@", string.Join(",", adlar)) + hepsiEki + KonumSiralama;
 
-            foreach (var k in await db.SorguAsync(sql, prm, ct))
+            foreach (var k in await KonumlarAsync(istek, db, parca, sql, prm, hepsiEki.Length > 0, ct))
             {
                 var clid = Convert.ToInt32(k["CLID"]);
                 var tarih = (DateTime)k["TARIH"]!;
@@ -156,6 +156,39 @@ public sealed class NoktaRaporu : IRapor
         // Eski rapor satırları tek sorguda TARIH sırasıyla yazıyordu; parçalar birleştirilirken aynı sıra korunur.
         var satirlar = bulunan.OrderBy(b => b.Zaman).ThenBy(b => b.Sira).Select(b => b.Satir).ToList();
         return new RaporSonuc(kolonlar, satirlar);
+    }
+
+    /// <summary>
+    /// Araç parçasının konumları (CLID, PLAKA, TARIH, X, Y), TARIH sırasıyla: yeni gateway başlangıcından önce eski tablo,
+    /// sonrası PostgreSQL (ulaşılamazsa tamamı eski tablo). "Hepsi"nde MOB% cihazlar eskisi gibi dışarıda kalır.
+    /// </summary>
+    private static async Task<List<Dictionary<string, object?>>> KonumlarAsync(
+        RaporIstegi istek, SqlDb db, RaporAraci[] parca, string sql, Dictionary<string, object?> prm, bool hepsi, CancellationToken ct)
+    {
+        var t1 = istek.Baslangic!.Value;
+        var t2 = istek.Bitis!.Value;
+        if (istek.Pg is not { } pg || pg.Baslangic is not { } yeniBaslangic || t2 <= yeniBaslangic || !pg.Kullanilabilir)
+            return await db.SorguAsync(sql, prm, ct);
+
+        var pgBas = t1 > yeniBaslangic ? t1 : yeniBaslangic;
+        var araclar = parca.Where(a => !hepsi || !a.CihazId.StartsWith("MOB", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(a => a.CihazId).ToDictionary(g => g.Key, g => g.First());
+        if (await PgOzet.KonumlarAsync(pg, araclar.Keys, pgBas, t2, ct) is not { } yeni)
+            return await db.SorguAsync(sql, prm, ct);
+
+        var sonuc = new List<Dictionary<string, object?>>();
+        if (t1 < pgBas)
+            sonuc.AddRange((await db.SorguAsync(sql, new Dictionary<string, object?>(prm) { ["t2"] = RaporIstegi.SqlTarih(pgBas) }, ct))
+                .Where(k => (DateTime)k["TARIH"]! < pgBas));
+        foreach (var y in yeni)
+        {
+            var a = araclar[(string)y["cihaz_id"]!];
+            sonuc.Add(new Dictionary<string, object?>
+            {
+                ["CLID"] = a.Id, ["PLAKA"] = a.Plaka, ["TARIH"] = y["tarih"], ["X"] = y["boylam"], ["Y"] = y["enlem"],
+            });
+        }
+        return sonuc;
     }
 
     private static DateTime DakikayaKes(DateTime d) => new(d.Year, d.Month, d.Day, d.Hour, d.Minute, 0, d.Kind);

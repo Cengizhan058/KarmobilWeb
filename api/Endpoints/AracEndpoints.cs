@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Karmobil.Api.Auth;
 using Karmobil.Api.Data;
 using Karmobil.Api.Models;
@@ -27,7 +27,7 @@ public static class AracEndpoints
         });
 
         // Araç bilgi paneli: kimlik/ruhsat özet bilgileri + bugünkü mesafe, son kontak, son alarm.
-        grup.MapGet("/araclar/{aracId:int}/detay", async (int aracId, HttpContext http, OturumServisi oturum, SqlDb db, CancellationToken ct) =>
+        grup.MapGet("/araclar/{aracId:int}/detay", async (int aracId, HttpContext http, OturumServisi oturum, SqlDb db, PgDb pg, CancellationToken ct) =>
         {
             var k = await oturum.KullaniciAlAsync(http.User, ct);
             if (k is null) return Results.Unauthorized();
@@ -43,7 +43,9 @@ public static class AracEndpoints
                 ["ilk"] = simdi.Date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 ["son"] = simdi.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
             };
-            var mesafeMetre = Ondalik(await db.TekDegerAsync<object>(Sql.GunlukMesafe, p, ct));
+            // Bugünkü mesafe: yeni gateway kapsıyorsa PostgreSQL'den (sayaç farkı), değilse dbo.mesafeHesapla.
+            var mesafeMetre = await PgOzet.AralikMesafeAsync(pg, cihazId, simdi.Date, simdi, ct)
+                ?? Ondalik(await db.TekDegerAsync<object>(Sql.GunlukMesafe, p, ct));
 
             var kontakAcik = (s["KONTAK"]?.ToString() ?? "0").Trim() == "1";
             var sonDurus = s["LASTSTOP"] as DateTime?;
