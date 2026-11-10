@@ -39,12 +39,12 @@ public sealed class RolantiRaporu : IRapor
         // İstemci: psure < 1 ya da sayı değilse "Hatalı bekleme süresi."
         if (esik < 1) return new RaporSonuc(kolonlar, [], "Hatalı bekleme süresi.");
 
-        var kayitlar = await db.SorguAsync(Sorgu, new Dictionary<string, object?>
+        var kayitlar = await RaporKonumlari.OkuAsync(istek, db, Sorgu, new Dictionary<string, object?>
         {
             ["cihazId"] = arac.CihazId,
             ["t1"] = RaporIstegi.SqlTarih(istek.Baslangic!.Value),
             ["t2"] = RaporIstegi.SqlTarih(istek.Bitis!.Value),
-        }, ct);
+        }, arac.CihazId, ct);
 
         var satirlar = Bekleme(kayitlar, esik, arac.Plaka, koordinatli: true);
         return new RaporSonuc(kolonlar, satirlar, $"{satirlar.Count} rölanti ({esik} dk ve üzeri)");

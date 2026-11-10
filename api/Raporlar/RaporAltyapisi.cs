@@ -52,6 +52,8 @@ public sealed class RaporIstegi
     /// <summary>Ay seçimli raporlarda ayın ilk günü.</summary>
     public DateTime? Ay { get; init; }
     public required IReadOnlyDictionary<string, string?> Ekstra { get; init; }
+    /// <summary>Yeni gateway veritabanı; konum satırı okuyan raporlar <see cref="RaporKonumlari"/> ile kullanır.</summary>
+    public PgDb? Pg { get; init; }
 
     public string? Deger(string ad) => Ekstra.TryGetValue(ad, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
     public int Sayi(string ad, int varsayilan) => int.TryParse(Deger(ad), out var n) ? n : varsayilan;

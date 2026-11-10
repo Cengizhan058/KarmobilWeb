@@ -5,14 +5,19 @@ using Karmobil.Api.Endpoints;
 namespace Karmobil.Api.Data;
 
 /// <summary>
-/// Geçmiş izleme noktaları yeni gateway'in konum tablosundan: GPS saati doğru, park halindeki paketler de var.
+/// Geçmiş izleme ve rapor noktaları yeni gateway'in konum tablosundan: GPS saati doğru, park halindeki paketler de var.
 /// Adres (eski gateway'in yerel haritasından), sürücü kartı, ısı ve kadran km henüz yalnız eski kayıtlarda olduğu için
-/// her nokta saklı yordamın döndürdüğü eski satırla eşleştirilir. Çıktı yordam satırlarıyla aynı biçimdedir.
+/// her nokta saklı yordamın döndürdüğü eski satırla eşleştirilir. Çıktı yordam satırlarıyla aynı biçimdedir
+/// (eşleşen satırın tüm kolonları korunur; eşsiz noktada yordamın kolonları boş gelir).
 /// </summary>
 public static class PgGecmis
 {
-    // Yordamın döndürdüğü konum kodları (VK, AT hariç); yeni gateway bunların hepsini konum tablosuna yazar.
+    // Geçmiş yordamının döndürdüğü konum kodları (VK, AT hariç); bunların dışındaki eski kayıtlar (VI, XH...) olduğu gibi eklenir.
     private static readonly string[] KonumKodlari = ["VZ", "VD", "VR", "VM", "VH", "VS", "G1", "G2", "AH", "AV", "E0", "E1"];
+    // Adres kolonları: geçmiş yordamı konumx, rapor yordamları KONUM (POI'li park yordamı ayrıca KONUMX) döndürür.
+    private static readonly string[] AdresKolonlari = ["konumx", "KONUM"];
+    // Eşsiz noktada da korunan araç kolonları.
+    private static readonly string[] AracKolonlari = ["PLAKA", "CLID", "CIHAZID", "CLIENTID"];
 
     private const string Sorgu = """
         SELECT id, tarih AT TIME ZONE 'Europe/Istanbul' AS tarih, enlem, boylam, hiz, yon, kontak, rapor_kodu, alarm, durum, km
@@ -31,16 +36,21 @@ public static class PgGecmis
     private static readonly TimeSpan AdresPencere = TimeSpan.FromMinutes(10);
     private const double AdresMetre = 300;
 
-    /// <summary>Eski satırlar bitişten <see cref="EslesmeSonra"/> sonrasına kadar okunmuş olmalı. PostgreSQL'e ulaşılamazsa null.</summary>
+    /// <summary>
+    /// Eski satırlar bitişten <see cref="EslesmeSonra"/> sonrasına kadar okunmuş olmalı. PostgreSQL'e ulaşılamazsa null.
+    /// <paramref name="atDahil"/>: eski yordam AT kayıtlarını da döndürüyorsa (rapor yordamları).
+    /// </summary>
     public static async Task<List<Dictionary<string, object?>>?> OkuAsync(
-        PgDb pg, string cihazId, DateTime t1, DateTime t2, List<Dictionary<string, object?>> eski, CancellationToken ct)
+        PgDb pg, string cihazId, DateTime t1, DateTime t2, List<Dictionary<string, object?>> eski, CancellationToken ct, bool atDahil = false)
     {
+        // Rapor yordamları AT (cihaz bilgi paketi) kayıtlarını da döndürür; yeni gateway onlardan da konum satırı türetir.
+        string[] kodlar = atDahil ? [.. KonumKodlari, "AT"] : KonumKodlari;
         var yeni = await pg.SorguAsync(Sorgu, p =>
         {
             p.AddWithValue("cihaz", cihazId);
             p.AddWithValue("t1", NpgsqlDbType.Timestamp, DateTime.SpecifyKind(t1, DateTimeKind.Unspecified));
             p.AddWithValue("t2", NpgsqlDbType.Timestamp, DateTime.SpecifyKind(t2, DateTimeKind.Unspecified));
-            p.AddWithValue("kodlar", KonumKodlari);
+            p.AddWithValue("kodlar", kodlar);
         }, ct);
         if (yeni is null) return null;
 
@@ -51,8 +61,14 @@ public static class PgGecmis
         var esZaman = es.Select(s => (DateTime)s["TARIH"]!).ToArray();
         var kullanildi = new bool[es.Count];
 
+        // Eşsiz nokta için yordamın kolonları (değerler boş, araç kolonları dolu).
+        var sablon = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        if (es.Count > 0)
+            foreach (var (ad, deger) in es[0]) sablon[ad] = AracKolonlari.Contains(ad, StringComparer.OrdinalIgnoreCase) ? deger : null;
+
         var sonuc = new List<Dictionary<string, object?>>(yeni.Count + 16);
         var kadranFarklari = new List<double>();
+        var mesafeFarklari = new List<double>();
         foreach (var y in yeni)
         {
             var zaman = (DateTime)y["tarih"]!;
@@ -74,9 +90,10 @@ public static class PgGecmis
             if (eslesen >= 0) { kullanildi[eslesen] = true; m = es[eslesen]; }
 
             var km = y["km"] is null ? (double?)null : Convert.ToDouble(y["km"]);
-            if (m?["kadranm"] is { } kd && km is { } k1) kadranFarklari.Add(Convert.ToDouble(kd, CultureInfo.InvariantCulture) - k1);
+            if (m?.GetValueOrDefault("kadranm") is { } kd && km is { } k1) kadranFarklari.Add(Ondalik(kd) - k1);
+            if (m?.GetValueOrDefault("MESAFE") is { } ms && km is { } k2) mesafeFarklari.Add(Ondalik(ms) - k2 * 1000);
 
-            sonuc.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            var satir = new Dictionary<string, object?>(m ?? sablon, StringComparer.OrdinalIgnoreCase)
             {
                 ["ID"] = y["id"],
                 ["TARIH"] = zaman,
@@ -86,61 +103,72 @@ public static class PgGecmis
                 ["YON"] = Convert.ToDouble(y["yon"]),
                 ["KONTAK"] = y["kontak"] is true ? 1 : 0,
                 ["RAPORKODU"] = kod,
-                ["alarm"] = y["alarm"] ?? m?["alarm"],
-                ["SITUATIONS"] = m?["SITUATIONS"] ?? y["durum"],
-                ["ISI"] = m?["ISI"],
-                ["konumx"] = m?["konumx"] ?? YakinAdres(es, esZaman, zaman, lat, lon),
-                ["kadranm"] = m?["kadranm"],
+                ["alarm"] = y["alarm"] ?? m?.GetValueOrDefault("alarm"),
+                ["SITUATIONS"] = m?.GetValueOrDefault("SITUATIONS") ?? y["durum"],
+                ["ISI"] = m?.GetValueOrDefault("ISI"),
+                ["kadranm"] = m?.GetValueOrDefault("kadranm"),
+                ["MESAFE"] = m?.GetValueOrDefault("MESAFE"),
                 ["_km"] = km,
-            });
+            };
+            foreach (var a in AdresKolonlari)
+                satir[a] = m?.GetValueOrDefault(a) is string adres && !string.IsNullOrWhiteSpace(adres) ? adres : YakinAdres(es, esZaman, zaman, lat, lon, a);
+            sonuc.Add(satir);
         }
 
-        // Kadran km: eşleşen kayıtlardan cihaz sayacı ile kadran arasındaki fark bulunur, eşsiz noktalara da uygulanır.
-        if (kadranFarklari.Count > 0)
-        {
-            kadranFarklari.Sort();
-            var fark = kadranFarklari[kadranFarklari.Count / 2];
-            foreach (var s in sonuc)
-                if (s["kadranm"] is null && s["_km"] is double km) s["kadranm"] = Math.Round(km + fark);
-        }
+        // Kadran ve mesafe: eşleşen kayıtlardan cihaz sayacıyla aradaki fark bulunur, eşsiz noktalara da uygulanır.
+        SayacUygula(sonuc, "kadranm", kadranFarklari, 1);
+        SayacUygula(sonuc, "MESAFE", mesafeFarklari, 1000);
         foreach (var s in sonuc) s.Remove("_km");
 
         // Uzun parkta eski gateway saatlerce kayıt yazmaz: adressiz nokta, yakınındaki (300 m) önceki ya da sonraki adresli noktanın adresini alır.
-        var adresli = sonuc.Where(s => s["konumx"] is string a && !string.IsNullOrWhiteSpace(a)).ToHashSet();
-        AdresDoldur(sonuc, adresli);
-        sonuc.Reverse();
-        AdresDoldur(sonuc, adresli);
-        sonuc.Reverse();
+        foreach (var a in AdresKolonlari)
+        {
+            var adresli = sonuc.Where(s => s[a] is string x && !string.IsNullOrWhiteSpace(x)).ToHashSet();
+            AdresDoldur(sonuc, adresli, a);
+            sonuc.Reverse();
+            AdresDoldur(sonuc, adresli, a);
+            sonuc.Reverse();
+        }
 
         // Yeni gateway'in konum olarak saklamadığı eski kayıtlar (ör. VI sürücü kartı, XH) olduğu gibi eklenir.
         foreach (var s in es)
         {
             var kod = (s["RAPORKODU"] as string ?? "").Trim();
-            if (!KonumKodlari.Contains(kod) && (DateTime)s["TARIH"]! < t2) sonuc.Add(s);
+            if (!kodlar.Contains(kod) && (DateTime)s["TARIH"]! < t2) sonuc.Add(s);
         }
         return sonuc;
     }
 
+    // Sayaç (cihaz km'si) ile eski kolon arasındaki ortanca fark, kolonu boş noktalara uygulanır.
+    private static void SayacUygula(List<Dictionary<string, object?>> satirlar, string kolon, List<double> farklar, double carpan)
+    {
+        if (farklar.Count == 0) return;
+        farklar.Sort();
+        var fark = farklar[farklar.Count / 2];
+        foreach (var s in satirlar)
+            if (s[kolon] is null && s["_km"] is double km) s[kolon] = Math.Round(km * carpan + fark);
+    }
+
     // Yalnız kendi adresi olan noktadan doldurulur; doldurulan nokta zincirleme kaynak olmaz (hareket halinde kaymasın).
-    private static void AdresDoldur(List<Dictionary<string, object?>> satirlar, HashSet<Dictionary<string, object?>> adresli)
+    private static void AdresDoldur(List<Dictionary<string, object?>> satirlar, HashSet<Dictionary<string, object?>> adresli, string kolon)
     {
         Dictionary<string, object?>? son = null;
         foreach (var s in satirlar)
         {
             if (adresli.Contains(s)) { son = s; continue; }
-            if (s["konumx"] is string a && !string.IsNullOrWhiteSpace(a)) continue;
+            if (s[kolon] is string a && !string.IsNullOrWhiteSpace(a)) continue;
             if (son is not null && GecmisEndpoints.Mesafe((double)s["Y"]!, (double)s["X"]!, (double)son["Y"]!, (double)son["X"]!) <= AdresMetre)
-                s["konumx"] = son["konumx"];
+                s[kolon] = son[kolon];
         }
     }
 
-    private static string? YakinAdres(List<Dictionary<string, object?>> es, DateTime[] esZaman, DateTime zaman, double lat, double lon)
+    private static string? YakinAdres(List<Dictionary<string, object?>> es, DateTime[] esZaman, DateTime zaman, double lat, double lon, string kolon)
     {
         string? adres = null;
         var enYakin = AdresMetre;
         for (var k = AltSinir(esZaman, zaman - AdresPencere); k < es.Count && esZaman[k] <= zaman + AdresPencere; k++)
         {
-            if (es[k]["konumx"] is not string a || string.IsNullOrWhiteSpace(a)) continue;
+            if (es[k].GetValueOrDefault(kolon) is not string a || string.IsNullOrWhiteSpace(a)) continue;
             var d = GecmisEndpoints.Mesafe(lat, lon, Ondalik(es[k]["Y"]), Ondalik(es[k]["X"]));
             if (d <= enYakin) { enYakin = d; adres = a; }
         }

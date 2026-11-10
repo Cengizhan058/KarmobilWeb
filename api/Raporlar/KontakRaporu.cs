@@ -24,12 +24,12 @@ public sealed class KontakRaporu : IRapor
     public async Task<RaporSonuc> CalistirAsync(RaporIstegi istek, SqlDb db, CancellationToken ct)
     {
         var arac = istek.Araclar[0];
-        var kayitlar = await db.SorguAsync(Sorgu, new Dictionary<string, object?>
+        var kayitlar = await RaporKonumlari.OkuAsync(istek, db, Sorgu, new Dictionary<string, object?>
         {
             ["cihazId"] = arac.CihazId,
             ["t1"] = RaporIstegi.SqlTarih(istek.Baslangic!.Value),
             ["t2"] = RaporIstegi.SqlTarih(istek.Bitis!.Value),
-        }, ct);
+        }, arac.CihazId, ct);
 
         var satirlar = new List<Dictionary<string, object?>>();
         var surucuOnbellek = new Dictionary<string, (bool Bulundu, string? Ad)>();

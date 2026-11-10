@@ -74,7 +74,7 @@ public static class RaporEndpoints
             }));
         });
 
-        grup.MapGet("/{kod}", async (string kod, HttpContext http, OturumServisi oturum, SqlDb db, CancellationToken ct) =>
+        grup.MapGet("/{kod}", async (string kod, HttpContext http, OturumServisi oturum, SqlDb db, PgDb pg, CancellationToken ct) =>
         {
             var k = await oturum.KullaniciAlAsync(http.User, ct);
             if (k is null) return Results.Unauthorized();
@@ -123,7 +123,7 @@ public static class RaporEndpoints
             {
                 sonuc = await rapor.CalistirAsync(new RaporIstegi
                 {
-                    Kullanici = k, Araclar = araclar, TumAraclar = istenen.Count == 0 && rapor.Arac == AracSecimi.Cok, Baslangic = bas, Bitis = bit, Ay = ay, Ekstra = ekstra,
+                    Kullanici = k, Araclar = araclar, TumAraclar = istenen.Count == 0 && rapor.Arac == AracSecimi.Cok, Baslangic = bas, Bitis = bit, Ay = ay, Ekstra = ekstra, Pg = pg,
                 }, db, ct);
             }
             catch (RaporHatasi h) { return Results.BadRequest(new { error = h.Message }); }

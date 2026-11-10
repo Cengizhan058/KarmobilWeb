@@ -27,10 +27,10 @@ public sealed class ParkRaporu : IRapor
         var t1 = RaporIstegi.SqlTarih(istek.Baslangic!.Value);
         var t2 = RaporIstegi.SqlTarih(istek.Bitis!.Value);
 
-        var kayitlar = await db.SorguAsync(Sorgu, new Dictionary<string, object?>
+        var kayitlar = await RaporKonumlari.OkuAsync(istek, db, Sorgu, new Dictionary<string, object?>
         {
             ["cihazId"] = arac.CihazId, ["t1"] = t1, ["t2"] = t2, ["kullaniciId"] = istek.Kullanici.Id.ToString(),
-        }, ct);
+        }, arac.CihazId, ct);
 
         var satirlar = new List<Dictionary<string, object?>>();
         string? onceki = null;

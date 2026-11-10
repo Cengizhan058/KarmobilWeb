@@ -26,12 +26,12 @@ public sealed class IsMakinesiRaporu : IRapor
     {
         var arac = istek.Araclar[0];
 
-        var kayitlar = await db.SorguAsync(Sorgu, new Dictionary<string, object?>
+        var kayitlar = await RaporKonumlari.OkuAsync(istek, db, Sorgu, new Dictionary<string, object?>
         {
             ["cihazId"] = arac.CihazId,
             ["t1"] = RaporIstegi.SqlTarih(istek.Baslangic!.Value),
             ["t2"] = RaporIstegi.SqlTarih(istek.Bitis!.Value),
-        }, ct);
+        }, arac.CihazId, ct);
 
         var satirlar = RolantiRaporu.Bekleme(kayitlar, Esik, arac.Plaka, koordinatli: false);
         var toplam = satirlar.Sum(s => (int)s["sure"]!);
