@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Marker, useMap } from 'react-leaflet'
+import { Marker, Popup, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import Supercluster from 'supercluster'
 import type { AracKonum } from '../api/client.ts'
 import { DURUMLAR } from '../lib/arac.ts'
 import { useHaritaSimgesi, type HaritaSimgesi } from '../lib/haritaSimgesi.ts'
 import { aracSimgesiSvg } from '../lib/aracSimgeleri.ts'
+import AracRozeti from './AracRozeti.tsx'
 
 type Props = {
   araclar: AracKonum[]
@@ -60,17 +61,41 @@ function kumeIkonu(sayi: number) {
 
 type Nokta = Supercluster.PointFeature<{ id: number }>
 
+// Ekranda bu kadar yakın araçların işaretleri / plakaları üst üste biner; tıklayınca hangisi olduğu sorulur.
+const CAKISMA_X = 60
+const CAKISMA_Y = 34
+// Kümeleme bu yakınlaşmaya kadar; daha da yakınlaşınca açılmayan küme aynı yerdeki araçlardır, liste açılır.
+const KUME_AZAMI_ZOOM = 16
+
+type Secim = { lat: number; lon: number; araclar: AracKonum[] }
+
 export default function AracKatmani({ araclar, grupla, etiket, seciliId, onSec }: Props) {
   const map = useMap()
   const simge = useHaritaSimgesi()
   const [gorus, setGorus] = useState(0)
+  const [secim, setSecim] = useState<Secim | null>(null)
 
   // Harita kaydırılınca/yakınlaşınca kümeler yeniden hesaplansın.
   useEffect(() => {
     const yenile = () => setGorus(n => n + 1)
+    const kapat = () => setSecim(null)
     map.on('moveend', yenile)
-    return () => { map.off('moveend', yenile) }
+    map.on('zoomstart', kapat)
+    return () => { map.off('moveend', yenile); map.off('zoomstart', kapat) }
   }, [map])
+
+  // Tıklanan araçla ekranda çakışan diğer araçlar (seçili araç dahil, görünen hepsi).
+  const tikla = (a: AracKonum) => {
+    const p = map.latLngToContainerPoint([a.lat!, a.lon!])
+    const yakin = araclar.filter(x => {
+      const q = map.latLngToContainerPoint([x.lat!, x.lon!])
+      return Math.abs(q.x - p.x) < CAKISMA_X && Math.abs(q.y - p.y) < CAKISMA_Y
+    })
+    if (yakin.length > 1) setSecim({ lat: a.lat!, lon: a.lon!, araclar: yakin })
+    else onSec(a)
+  }
+
+  const listeyiSec = (a: AracKonum) => { setSecim(null); onSec(a) }
 
   const tekTek = (list: AracKonum[]) => list.map(a => (
     <Marker
@@ -78,7 +103,7 @@ export default function AracKatmani({ araclar, grupla, etiket, seciliId, onSec }
       position={[a.lat!, a.lon!]}
       icon={aracIkonu(a, a.id === seciliId, etiket, simge)}
       zIndexOffset={a.id === seciliId ? 1000 : 0}
-      eventHandlers={{ click: () => onSec(a) }}
+      eventHandlers={{ click: () => tikla(a) }}
     />
   ))
 
@@ -86,7 +111,7 @@ export default function AracKatmani({ araclar, grupla, etiket, seciliId, onSec }
   const kumelenecek = useMemo(() => araclar.filter(a => a.id !== seciliId), [araclar, seciliId])
   const indeks = useMemo(() => {
     if (!grupla) return null
-    const s = new Supercluster<{ id: number }>({ radius: 60, maxZoom: 16 })
+    const s = new Supercluster<{ id: number }>({ radius: 60, maxZoom: KUME_AZAMI_ZOOM })
     s.load(kumelenecek.map<Nokta>(a => ({
       type: 'Feature',
       properties: { id: a.id },
@@ -95,7 +120,22 @@ export default function AracKatmani({ araclar, grupla, etiket, seciliId, onSec }
     return s
   }, [grupla, kumelenecek])
 
-  if (!indeks) return <>{tekTek(araclar)}</>
+  const secimListesi = secim && (
+    <Popup position={[secim.lat, secim.lon]} className="arac-popup" autoPanPaddingTopLeft={[20, 90]} eventHandlers={{ remove: () => setSecim(null) }}>
+      <div className="arac-secim">
+        <div className="arac-secim-baslik">{secim.araclar.length} araç — seçin</div>
+        {[...secim.araclar].sort((x, y) => x.plaka.localeCompare(y.plaka, 'tr')).map(x => (
+          <button key={x.id} type="button" className={x.id === seciliId ? 'secili' : ''} onClick={() => listeyiSec(x)}>
+            <AracRozeti no={x.ikon} renk={DURUMLAR[x.durum].renk} boyut={22} />
+            <span className="plaka">{x.plaka}</span>
+            <span className="durum" style={{ color: DURUMLAR[x.durum].renk }}>{DURUMLAR[x.durum].ad}</span>
+          </button>
+        ))}
+      </div>
+    </Popup>
+  )
+
+  if (!indeks) return <>{tekTek(araclar)}{secimListesi}</>
 
   void gorus
   const b = map.getBounds()
@@ -115,7 +155,12 @@ export default function AracKatmani({ araclar, grupla, etiket, seciliId, onSec }
               key={`k${kumeId}`}
               position={[lat, lon]}
               icon={kumeIkonu(sayi)}
-              eventHandlers={{ click: () => map.flyTo([lat, lon], Math.min(indeks.getClusterExpansionZoom(kumeId), 18), { duration: .5 }) }}
+              eventHandlers={{ click: () => {
+                const hedef = indeks.getClusterExpansionZoom(kumeId)
+                if (hedef <= KUME_AZAMI_ZOOM) { map.flyTo([lat, lon], hedef, { duration: .5 }); return }
+                const ic = indeks.getLeaves(kumeId, Infinity).map(f => aracMap.get(f.properties.id)).filter((x): x is AracKonum => !!x)
+                setSecim({ lat, lon, araclar: ic })
+              } }}
             />
           )
         }
@@ -123,6 +168,7 @@ export default function AracKatmani({ araclar, grupla, etiket, seciliId, onSec }
         return a ? tekTek([a]) : null
       })}
       {secili && tekTek([secili])}
+      {secimListesi}
     </>
   )
 }
