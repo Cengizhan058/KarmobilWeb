@@ -293,6 +293,9 @@ input { font: inherit; }
 /* Araç ikonu işareti: kuşbakışı araç, kaporta durum renginde; svg gidiş yönüne döner. */
 .isaret-arac { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); line-height: 0; }
 .isaret-arac svg { display: block; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .4)); transition: transform .4s; }
+.yon-ok { position: absolute; left: 0; top: 0; line-height: 0; pointer-events: none; transition: transform .4s; }
+.yon-ok svg { display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .45)); }
+.yon-ok.soluk { opacity: .7; }
 .arac-isaret .isaret-arac + .isaret-plaka { top: 18px; }
 .arac-isaret.secili .isaret-arac + .isaret-plaka { top: 21px; background: var(--bar-koyu); color: #fff; }
 .arac-isaret.secili .isaret-arac svg { filter: drop-shadow(0 0 3px rgba(255, 255, 255, .9)) drop-shadow(0 2px 4px rgba(0, 0, 0, .45)); }

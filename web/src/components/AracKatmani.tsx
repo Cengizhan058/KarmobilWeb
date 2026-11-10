@@ -5,7 +5,7 @@ import Supercluster from 'supercluster'
 import type { AracKonum } from '../api/client.ts'
 import { DURUMLAR } from '../lib/arac.ts'
 import { useHaritaSimgesi, type HaritaSimgesi } from '../lib/haritaSimgesi.ts'
-import { aracSimgesiSvg } from '../lib/aracSimgeleri.ts'
+import { aracSimgesiSvg, yoneDoner } from '../lib/aracSimgeleri.ts'
 import AracRozeti from './AracRozeti.tsx'
 
 type Props = {
@@ -28,6 +28,14 @@ function etiketMetni(a: AracKonum, etiket: number): string {
   }
 }
 
+// Kuşbakışı aracın önü küçük boyutta seçilmiyor: aracın dışında, gidiş yönünde bir ok çizilir.
+function gidisOku(yon: number, boyut: number, renk: string, soluk: boolean) {
+  const b = boyut + 28
+  const m = b / 2
+  return `<div class="yon-ok${soluk ? ' soluk' : ''}" style="width:${b}px;height:${b}px;transform:translate(-50%,-50%) rotate(${yon}deg)">`
+    + `<svg viewBox="0 0 ${b} ${b}" width="${b}" height="${b}"><path d="M${m} 1 L${m + 9} 13 L${m} 9.5 L${m - 9} 13 Z" fill="${renk}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></div>`
+}
+
 const yonOku = (yon: number, boyut: number, renk: string) =>
   `<svg viewBox="0 0 24 24" width="${boyut}" height="${boyut}" style="transform:rotate(${yon}deg)"><path d="M12 2 L20 21 L12 16 L4 21 Z" fill="${renk}"/></svg>`
 
@@ -37,7 +45,9 @@ function aracIkonu(a: AracKonum, secili: boolean, etiket: number, simge: HaritaS
   let daire: string
   if (simge === 'arac') {
     // Kuşbakışı araç: kaporta durum renginde, son gidiş yönüne (SKYON) dönük.
-    daire = `<div class="isaret-arac" style="color:${renk}">${aracSimgesiSvg(a.ikon, secili ? 42 : 36, a.yon)}</div>`
+    const boyut = secili ? 42 : 36
+    const ok = yoneDoner(a.ikon) ? gidisOku(a.yon, boyut, renk, !hareketli) : ''
+    daire = `${ok}<div class="isaret-arac" style="color:${renk}">${aracSimgesiSvg(a.ikon, boyut, a.yon)}</div>`
   } else {
     // Hareketli araçta yön oku, diğerlerinde nokta.
     daire = `<div class="isaret-daire" style="background:${renk}">${hareketli ? yonOku(a.yon, 16, '#fff') : '<span class="ic-nokta"></span>'}</div>`
