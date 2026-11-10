@@ -21,6 +21,31 @@ public sealed class Izleyici
 
     public DateTime Baslangic { get; } = DateTime.UtcNow;
 
+    // Çerçeve bulunamayan UDP datagramları: ne geldiğini görmek için son örnekler (ham hali, onaltılık + okunur metin).
+    public sealed record GecersizOrnek(DateTime Zaman, string Kaynak, int Uzunluk, string Hex, string Metin);
+    private const int GecersizOrnekSayisi = 50;
+    private readonly GecersizOrnek?[] _gecersiz = new GecersizOrnek?[GecersizOrnekSayisi];
+    private int _gecersizIndeks;
+
+    public void GecersizKaydet(ReadOnlySpan<byte> yuk, string kaynak, DateTime alindiUtc)
+    {
+        var parca = yuk[..Math.Min(yuk.Length, 120)];
+        var metin = new string(parca.ToArray().Select(b => b is >= 32 and < 127 ? (char)b : '.').ToArray());
+        var ornek = new GecersizOrnek(alindiUtc, kaynak, yuk.Length, Convert.ToHexString(parca), metin);
+        lock (_gecersiz)
+        {
+            _gecersiz[_gecersizIndeks] = ornek;
+            _gecersizIndeks = (_gecersizIndeks + 1) % GecersizOrnekSayisi;
+        }
+    }
+
+    public List<GecersizOrnek> GecersizOrnekler()
+    {
+        lock (_gecersiz)
+            return Enumerable.Range(1, GecersizOrnekSayisi).Select(i => _gecersiz[(_gecersizIndeks - i + GecersizOrnekSayisi) % GecersizOrnekSayisi])
+                .TakeWhile(o => o is not null).Select(o => o!).ToList();
+    }
+
     public void Kaydet(GelenPaket g)
     {
         var p = g.Paket;

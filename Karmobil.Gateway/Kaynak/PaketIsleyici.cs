@@ -37,7 +37,11 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
             // Datagramın başında modem artığı ("AT+CIPSEND=...") ya da içinde birden çok paket olabilir: STX aranarak ayrılır.
             var bulundu = false;
             foreach (var paket in new Cerceveleyici().Ekle(p.Yuk.Span)) { Gonder(paket, alindiUtc, p); bulundu = true; }
-            if (!bulundu) Interlocked.Increment(ref _gecersiz);
+            if (!bulundu)
+            {
+                Interlocked.Increment(ref _gecersiz);
+                izleyici.GecersizKaydet(p.Yuk.Span, $"{p.Kaynak}:{p.KaynakPort}", alindiUtc);
+            }
             return;
         }
 

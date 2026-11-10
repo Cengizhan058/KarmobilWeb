@@ -23,6 +23,8 @@ public static class IzlemeUclari
             return Results.Content(okuyucu.ReadToEnd(), "text/html; charset=utf-8");
         });
 
+        app.MapGet("/api/gecersiz", (Izleyici iz) => Results.Ok(iz.GecersizOrnekler()));
+
         app.MapGet("/api/durum", (string? cihaz, Izleyici iz, PaketIsleyici isleyici, PgDepo depo, IOptions<GatewayAyarlari> ayar) =>
         {
             var aktif = iz.AktifCihaz(TimeSpan.FromMinutes(5));
