@@ -21,7 +21,7 @@ public static class GecmisEndpoints
     {
         app.MapGet("/api/gecmis", async (
             int aracId, DateTime baslangic, DateTime bitis, bool? poi,
-            HttpContext http, OturumServisi oturum, SqlDb db, CancellationToken ct) =>
+            HttpContext http, OturumServisi oturum, SqlDb db, PgDb pg, CancellationToken ct) =>
         {
             var k = await oturum.KullaniciAlAsync(http.User, ct);
             if (k is null) return Results.Unauthorized();
@@ -43,12 +43,26 @@ public static class GecmisEndpoints
                 ["kullaniciId"] = k.Id,
             };
 
-            // Yordam yalnız TARIH'e göre sıralar; aynı saniyedeki kayıtlar veritabanına giriş sırasıyla (ID) dizilir.
-            var satirlar = (await db.SorguAsync(poi == true ? Sql.GecmisKonumlarPoi : Sql.GecmisKonumlar, p, ct))
-                .OrderBy(s => (DateTime)s["TARIH"]!).ThenBy(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToList();
+            var yordam = poi == true ? Sql.GecmisKonumlarPoi : Sql.GecmisKonumlar;
             var mesafe = await db.TekDegerAsync<object>(Sql.AralikMesafe, p, ct);
-            var kayitli = (await db.SorguAsync(Sql.GecmisKayitliIdler, p, ct)).Select(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToHashSet();
-            satirlar = SirayaKoy(satirlar, kayitli);
+
+            // Yeni gateway'in kapsadığı aralıkta noktalar PostgreSQL'den (doğru GPS saati); eski satırlar adres/sürücü/ısı/kadran için.
+            List<Dictionary<string, object?>>? satirlar = null;
+            if (pg.Baslangic is { } yeniBaslangic && baslangic >= yeniBaslangic && pg.Kullanilabilir)
+            {
+                var pGenis = new Dictionary<string, object?>(p) { ["t2"] = bitis.AddMinutes(5).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) };
+                var eski = await db.SorguAsync(yordam, pGenis, ct);
+                satirlar = (await PgGecmis.OkuAsync(pg, cihazId, baslangic, bitis, eski, ct))?
+                    .OrderBy(s => (DateTime)s["TARIH"]!).ThenBy(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToList();
+            }
+            if (satirlar is null)
+            {
+                // Yordam yalnız TARIH'e göre sıralar; aynı saniyedeki kayıtlar veritabanına giriş sırasıyla (ID) dizilir.
+                satirlar = (await db.SorguAsync(yordam, p, ct))
+                    .OrderBy(s => (DateTime)s["TARIH"]!).ThenBy(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToList();
+                var kayitli = (await db.SorguAsync(Sql.GecmisKayitliIdler, p, ct)).Select(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToHashSet();
+                satirlar = SirayaKoy(satirlar, kayitli);
+            }
 
             var noktalar = new List<GecmisNoktaDto>(satirlar.Count);
             var suruculer = new Dictionary<string, string?>();
@@ -195,7 +209,7 @@ public static class GecmisEndpoints
         }
     }
 
-    private static double Mesafe(double lat1, double lon1, double lat2, double lon2)
+    internal static double Mesafe(double lat1, double lon1, double lat2, double lon2)
     {
         const double R = 6371000;
         double Rad(double d) => d * Math.PI / 180;

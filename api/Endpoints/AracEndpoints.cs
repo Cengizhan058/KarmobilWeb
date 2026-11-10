@@ -12,7 +12,7 @@ public static class AracEndpoints
         var grup = app.MapGroup("/api").WithTags("Araçlar").RequireAuthorization();
 
         // Haritadaki araçlar ve listesi; arayüz bunu birkaç saniyede bir yeniden çeker.
-        grup.MapGet("/araclar", async (int? grupId, HttpContext http, OturumServisi oturum, SqlDb db, CancellationToken ct) =>
+        grup.MapGet("/araclar", async (int? grupId, HttpContext http, OturumServisi oturum, SqlDb db, PgDb pg, CancellationToken ct) =>
         {
             var k = await oturum.KullaniciAlAsync(http.User, ct);
             if (k is null) return Results.Unauthorized();
@@ -22,7 +22,8 @@ public static class AracEndpoints
                 new Dictionary<string, object?> { ["kullaniciId"] = k.Id, ["grupId"] = grupId },
                 ct);
 
-            return Results.Ok(satirlar.Select(AracDto).ToList());
+            // Konum / hız / kontak / sinyal yeni gateway'den (PostgreSQL'e ulaşılamazsa MSSQL'deki haliyle).
+            return Results.Ok(await CanliDurum.UygulaAsync(satirlar.Select(AracDto).ToList(), pg, ct));
         });
 
         // Araç bilgi paneli: kimlik/ruhsat özet bilgileri + bugünkü mesafe, son kontak, son alarm.

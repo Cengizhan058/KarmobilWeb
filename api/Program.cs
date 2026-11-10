@@ -7,6 +7,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<SqlDb>();
+builder.Services.AddSingleton<PgDb>();
 builder.Services.AddSingleton<AuthService>();
 builder.Services.AddSingleton<OturumServisi>();
 
