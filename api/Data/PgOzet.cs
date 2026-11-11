@@ -197,8 +197,10 @@ public static class PgOzet
 
     private static List<Dictionary<string, object?>> Aktivite(string cihazId, List<Dictionary<string, object?>> ham)
     {
-        // Cihaz aynı paketi iki kez gönderebiliyor (UDP yeniden gönderim).
-        var satirlar = ham.DistinctBy(s => ((DateTime)s["tarih"]!, (string)s["rapor_kodu"]!))
+        // Cihaz aynı paketi iki kez gönderebiliyor (UDP yeniden gönderim). Enerji olayları (E0/E1) sunucu saatiyle ve
+        // cihazın son bilinen hız/kontağıyla yazılır; sessiz kalan cihazda gece boyu sahte rölanti üretmesinler.
+        var satirlar = ham.Where(s => (string)s["rapor_kodu"]! is not ("E0" or "E1"))
+            .DistinctBy(s => ((DateTime)s["tarih"]!, (string)s["rapor_kodu"]!))
             .Select(s => (Tarih: (DateTime)s["tarih"]!, Hiz: Convert.ToInt32(s["hiz"]), Kontak: s["kontak"] is true,
                           Kod: (string)s["rapor_kodu"]!, Km: s["km"] is null ? (double?)null : Convert.ToDouble(s["km"])))
             .ToList();

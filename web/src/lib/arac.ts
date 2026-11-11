@@ -30,6 +30,8 @@ export function tamZaman(iso: string | null): string {
 /** 161 → "2 sa 41 dk", 1500 → "1 gün 1 sa" */
 export function sure(dakika: number | null): string {
   if (dakika == null) return '-'
+  // Saatli sürelerde tam dakika, kısa sürelerde bir ondalık (20.1 dk) gösterilir.
+  dakika = dakika >= 60 ? Math.round(dakika) : Math.round(dakika * 10) / 10
   const g = Math.floor(dakika / 1440)
   const s = Math.floor((dakika % 1440) / 60)
   const d = dakika % 60
