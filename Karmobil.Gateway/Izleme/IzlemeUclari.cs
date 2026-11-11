@@ -1,4 +1,5 @@
 using System.Net;
+using Karmobil.Gateway.Alarm;
 using Karmobil.Gateway.Depo;
 using Karmobil.Gateway.Kaynak;
 using Microsoft.Extensions.Options;
@@ -25,7 +26,7 @@ public static class IzlemeUclari
 
         app.MapGet("/api/gecersiz", (Izleyici iz) => Results.Ok(iz.GecersizOrnekler()));
 
-        app.MapGet("/api/durum", (string? cihaz, Izleyici iz, PaketIsleyici isleyici, PgDepo depo, IOptions<GatewayAyarlari> ayar) =>
+        app.MapGet("/api/durum", (string? cihaz, Izleyici iz, PaketIsleyici isleyici, PgDepo depo, AlarmIzleyici alarm, IOptions<GatewayAyarlari> ayar) =>
         {
             var aktif = iz.AktifCihaz(TimeSpan.FromMinutes(5));
             var paketler = iz.SonPaketler(100, string.IsNullOrWhiteSpace(cihaz) ? null : cihaz.Trim());
@@ -48,6 +49,15 @@ public static class IzlemeUclari
                     bekleyen = depo.Bekleyen,
                     sonYazma = depo.SonYazma,
                     hata = depo.SonHata is { } h ? new { zaman = h.Zaman, mesaj = h.Mesaj } : null,
+                },
+                alarm = new
+                {
+                    etkin = alarm.Etkin,
+                    arac = alarm.AracSayisi,
+                    uretilen = alarm.Uretilen,
+                    bekleyen = alarm.BekleyenZamanlayici,
+                    sonTur = alarm.SonTur,
+                    hata = alarm.SonHata is { } ah ? new { zaman = ah.Zaman, mesaj = ah.Mesaj } : null,
                 },
                 paketler = paketler.Select(p => new { zaman = p.Zaman, proto = p.Proto, kaynak = p.Kaynak, cihaz = p.Cihaz, kod = p.Kod, sira = p.Sira, metin = p.Metin }),
             });

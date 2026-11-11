@@ -12,8 +12,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Derleme başarısız.' }
 $gizli = (dotnet user-secrets list --project $proje) | Where-Object { $_ -like 'ConnectionStrings:Postgres = *' }
 if (-not $gizli) { throw 'user-secrets içinde ConnectionStrings:Postgres yok.' }
 $baglanti = $gizli.Substring('ConnectionStrings:Postgres = '.Length)
+$baglantilar = [ordered]@{ Postgres = $baglanti }
+# Alarm servisi MSSQL'den alarm ayarlarını okur (yalnız okuma); tanımlı değilse alarm servisi kapalı kalır.
+$mssql = (dotnet user-secrets list --project $proje) | Where-Object { $_ -like 'ConnectionStrings:Karmobil = *' }
+if ($mssql) { $baglantilar.Karmobil = $mssql.Substring('ConnectionStrings:Karmobil = '.Length) } else { Write-Host 'Uyari: ConnectionStrings:Karmobil yok, alarm servisi kapali olacak.' }
 $ayar = [ordered]@{
-    ConnectionStrings = @{ Postgres = $baglanti }
+    ConnectionStrings = $baglantilar
     Gateway = @{ Kaynak = 'Pasif'; Port = 6080; ArayuzIp = '10.58.27.158' }
 }
 $ayar | ConvertTo-Json -Depth 4 | Set-Content "$cikti\appsettings.Production.json" -Encoding UTF8

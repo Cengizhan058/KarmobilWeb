@@ -84,9 +84,31 @@ REVOKE ALL ON FUNCTION bolum_hazirla(date) FROM PUBLIC;
 CREATE TABLE IF NOT EXISTS konum_varsayilan PARTITION OF konum DEFAULT;
 CREATE TABLE IF NOT EXISTS ham_paket_varsayilan PARTITION OF ham_paket DEFAULT;
 
+-- Alarm servisinin ürettiği alarmlar (eski checkAlarms'ın konumlar'a yazdığı AH/XH/XD/XR/XE/BA satırlarının karşılığı).
+-- Tarih alarmı doğuran konumun GPS anı (UTC); gonderildi e-posta/SMS gönderilince dolar.
+CREATE TABLE IF NOT EXISTS alarm (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    cihaz_id    text        NOT NULL,
+    plaka       text        NOT NULL,
+    tarih       timestamptz NOT NULL,
+    kod         text        NOT NULL,           -- AH, XH, XD, XR, XE, BA
+    baslik      text        NOT NULL,           -- ör. HIZ ALARMI, BÖLGE GİRİŞ ALARMI (marmara)
+    konum_id    bigint,
+    enlem       double precision,
+    boylam      double precision,
+    hiz         smallint,
+    kontak      boolean,
+    km          double precision,
+    olusturuldu timestamptz NOT NULL DEFAULT now(),
+    gonderildi  timestamptz
+);
+CREATE INDEX IF NOT EXISTS alarm_cihaz_tarih ON alarm (cihaz_id, tarih DESC);
+
 GRANT USAGE ON SCHEMA public TO gateway;
 GRANT SELECT, INSERT ON ham_paket, konum TO gateway;
 GRANT SELECT, INSERT, UPDATE ON cihaz_durum TO gateway;
 GRANT EXECUTE ON FUNCTION bolum_hazirla(date) TO gateway;
+GRANT SELECT, INSERT, UPDATE ON alarm TO gateway;
+GRANT SELECT ON alarm TO web;
 
 RESET ROLE;

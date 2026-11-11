@@ -1,17 +1,22 @@
+using Karmobil.Gateway.Alarm;
 using Karmobil.Gateway.Depo;
 using Karmobil.Gateway.Izleme;
 using Karmobil.Gateway.Kaynak;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 // Karmobil gateway. Kullanım:
 //   Karmobil.Gateway.exe                   servis / konsol: ayarlardaki kaynaktan (Pasif) dinler, PostgreSQL'e yazar;
 //                                          izleme sayfası Gateway:IzlemeAdresi (varsayılan http://0.0.0.0:8090, yalnız iç ağ)
 //   Karmobil.Gateway.exe oynat <kayit.etl> netsh trace kaydını işleyip PostgreSQL'e yazar (geri oynatma testi)
+//   Karmobil.Gateway.exe alarm-dene <t1> <t2> aralığın konumlarıyla üretilecek alarmları listeler (yazmaz; saatler UTC)
 // Bağlantı: ConnectionStrings:Postgres (geliştirmede user-secrets, sunucuda appsettings.Production.json).
+// Alarm servisi için ayrıca ConnectionStrings:Karmobil (MSSQL, alarm ayarlarını okur); yoksa alarm servisi çalışmaz.
 
 var oynat = args.Length >= 2 && args[0] == "oynat" ? args[1] : null;
+var alarmDene = args.Length >= 3 && args[0] == "alarm-dene";
 
-var builder = WebApplication.CreateBuilder(oynat is null ? args : []);
+var builder = WebApplication.CreateBuilder(oynat is null && !alarmDene ? args : []);
 builder.Services.AddWindowsService(o => o.ServiceName = "KarmobilGateway");
 builder.Services.Configure<GatewayAyarlari>(builder.Configuration.GetSection("Gateway"));
 builder.WebHost.UseUrls(oynat is null ? builder.Configuration["Gateway:IzlemeAdresi"] ?? "http://0.0.0.0:8090" : "http://127.0.0.1:0");
@@ -24,6 +29,18 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<PgDepo>());
 builder.Services.AddSingleton<Izleyici>();
 builder.Services.AddSingleton<PaketIsleyici>();
 if (oynat is null && OperatingSystem.IsWindows()) builder.Services.AddHostedService<PasifDinleyici>();
+builder.Services.AddSingleton<AlarmIzleyici>();
+if (oynat is null) builder.Services.AddHostedService(sp => sp.GetRequiredService<AlarmIzleyici>());
+
+if (alarmDene)
+{
+    var a = new AlarmIzleyici(new NpgsqlDataSourceBuilder(baglanti).Build(), builder.Configuration, NullLogger<AlarmIzleyici>.Instance);
+    var bas = DateTime.Parse(args[1], null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+    var bit = DateTime.Parse(args[2], null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
+    foreach (var x in await a.Dene(bas, bit, CancellationToken.None))
+        Console.WriteLine($"{x.Tarih.ToLocalTime():yyyy-MM-dd HH:mm:ss}|{a.Plaka(x.CihazId)}|{x.Kod}|{x.Baslik}|{x.Konum.Hiz}|{x.Konum.Kontak}");
+    return;
+}
 
 var app = builder.Build();
 app.MapIzleme();
