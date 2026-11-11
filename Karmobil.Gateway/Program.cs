@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 // Karmobil gateway. Kullanım:
-//   Karmobil.Gateway.exe                   servis / konsol: ayarlardaki kaynaktan (Pasif) dinler, PostgreSQL'e yazar;
+//   Karmobil.Gateway.exe                   servis / konsol: ayarlardaki kaynaktan (Pasif / Aktif) dinler, PostgreSQL'e yazar;
 //                                          izleme sayfası Gateway:IzlemeAdresi (varsayılan http://0.0.0.0:8090, yalnız iç ağ)
 //   Karmobil.Gateway.exe oynat <kayit.etl> netsh trace kaydını işleyip PostgreSQL'e yazar (geri oynatma testi)
 //   Karmobil.Gateway.exe alarm-dene <t1> <t2> aralığın konumlarıyla üretilecek alarmları listeler (yazmaz; saatler UTC)
@@ -28,7 +28,13 @@ builder.Services.AddSingleton<PgDepo>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PgDepo>());
 builder.Services.AddSingleton<Izleyici>();
 builder.Services.AddSingleton<PaketIsleyici>();
+builder.Services.AddSingleton<Oturumlar>();
 if (oynat is null && OperatingSystem.IsWindows()) builder.Services.AddHostedService<PasifDinleyici>();
+if (oynat is null)
+{
+    builder.Services.AddSingleton<AktifDinleyici>().AddHostedService(sp => sp.GetRequiredService<AktifDinleyici>());
+    builder.Services.AddSingleton<KomutGonderici>().AddHostedService(sp => sp.GetRequiredService<KomutGonderici>());
+}
 builder.Services.AddSingleton<AlarmIzleyici>();
 if (oynat is null) builder.Services.AddHostedService(sp => sp.GetRequiredService<AlarmIzleyici>());
 

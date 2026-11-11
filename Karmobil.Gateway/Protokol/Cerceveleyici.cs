@@ -68,10 +68,12 @@ public sealed class Cerceveleyici
         // KOD | SIRA | (boş) | CIHAZID | alanlar
         if (parca.Length < 4) return null;
         var kod = parca[0].Trim();
-        var cihaz = parca[3].Trim();
-        if (kod.Length is < 1 or > 4 || cihaz.Length == 0) return null;
         int? sira = int.TryParse(parca[1].Trim(), out var s) ? s : null;
+        var cihaz = parca[3].Trim();
         var alanlar = parca.Length > 4 ? string.Join((char)Lf, parca[4..]).Split((char)Gs) : [];
+        // Kayıt paketi (RI, yeniden bağlanınca) bir LF fazla: KOD | SIRA | (boş) | (boş) | CIHAZID 1D değer.
+        if (cihaz.Length == 0 && alanlar.Length > 1) { cihaz = alanlar[0].Trim(); alanlar = alanlar[1..]; }
+        if (kod.Length is < 1 or > 4 || cihaz.Length == 0) return null;
         return new Paket(kod, sira, cihaz, alanlar, Metin.GetString(p));
     }
 

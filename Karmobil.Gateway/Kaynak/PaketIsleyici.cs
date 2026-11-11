@@ -36,12 +36,8 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
             if (p.Yuk.IsEmpty) return;
             // Datagramın başında modem artığı ("AT+CIPSEND=...") ya da içinde birden çok paket olabilir: STX aranarak ayrılır.
             var bulundu = false;
-            foreach (var paket in new Cerceveleyici().Ekle(p.Yuk.Span)) { Gonder(paket, alindiUtc, p); bulundu = true; }
-            if (!bulundu)
-            {
-                Interlocked.Increment(ref _gecersiz);
-                izleyici.GecersizKaydet(p.Yuk.Span, $"{p.Kaynak}:{p.KaynakPort}", alindiUtc);
-            }
+            foreach (var paket in new Cerceveleyici().Ekle(p.Yuk.Span)) { Isle(paket, alindiUtc, p.Proto, p.Kaynak, p.KaynakPort); bulundu = true; }
+            if (!bulundu) Gecersiz(p.Yuk.Span, $"{p.Kaynak}:{p.KaynakPort}", alindiUtc);
             return;
         }
 
@@ -65,7 +61,7 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
                 else if (fark > 0) log.LogDebug("TCP boşluk {Ip}:{Port} {Fark} bayt", p.Kaynak, p.KaynakPort, fark);
             }
             akis.Beklenen = p.Sira + (uint)p.Yuk.Length;
-            foreach (var paket in akis.Cerceve.Ekle(yuk)) Gonder(paket, alindiUtc, p);
+            foreach (var paket in akis.Cerceve.Ekle(yuk)) Isle(paket, alindiUtc, p.Proto, p.Kaynak, p.KaynakPort);
         }
     }
 
@@ -76,10 +72,30 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
         foreach (var (k, a) in _akislar) if (a.Son < sinir) _akislar.TryRemove(k, out _);
     }
 
-    private void Gonder(Paket paket, DateTime alindiUtc, in IpParcasi p)
+    /// <summary>Çerçevesi bulunamayan UDP datagramı (pasif ve aktif dinleme).</summary>
+    public void Gecersiz(ReadOnlySpan<byte> yuk, string kaynak, DateTime alindiUtc)
+    {
+        Interlocked.Increment(ref _gecersiz);
+        izleyici.GecersizKaydet(yuk, kaynak, alindiUtc);
+    }
+
+    /// <summary>AT paketlerinden konum satırı türetebilmek için son konumlar (veritabanı yoksa boş başlar, paketlerle dolar).</summary>
+    public async Task SonKonumlariYukle(CancellationToken ct)
+    {
+        try
+        {
+            var son = await depo.SonKonumlar(ct);
+            foreach (var (cihaz, konum) in son) SonKonumEkle(cihaz, konum);
+            log.LogInformation("Son konum yüklendi: {Adet} cihaz", son.Count);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "Son konumlar yüklenemedi."); }
+    }
+
+    /// <summary>Çözülmüş tek paket: izleme, PostgreSQL, AT türetmesi.</summary>
+    public void Isle(Paket paket, DateTime alindiUtc, string proto, IPAddress ip, int port)
     {
         Interlocked.Increment(ref _paket);
-        var g = new GelenPaket(paket, alindiUtc, p.Proto, p.Kaynak, p.KaynakPort);
+        var g = new GelenPaket(paket, alindiUtc, proto, ip, port);
         izleyici.Kaydet(g);
         depo.Ekle(g);
 

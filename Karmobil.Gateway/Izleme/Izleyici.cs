@@ -28,13 +28,25 @@ public sealed class Izleyici
     private int _gecersizIndeks;
 
     // Sunucudan cihaza giden paketler (Delphi'nin komutları): biçimi çıkarmak için son örnekler, tam yük.
+    // Cihazın VC (bağlantı kontrolü) paketine yanıt "c" (TCP'de "c\r\n") yalnız sayılır, örnekleri boğmasın.
     public sealed record GidenOrnek(DateTime Zaman, string Proto, string Hedef, int Uzunluk, string Hex, string Metin);
-    private const int GidenOrnekSayisi = 200;
+    private const int GidenOrnekSayisi = 1000;
     private readonly GidenOrnek?[] _giden = new GidenOrnek?[GidenOrnekSayisi];
     private int _gidenIndeks;
+    private long _vcYanitUdp, _vcYanitTcp, _gidenKomut;
+
+    public long VcYanitUdp => Interlocked.Read(ref _vcYanitUdp);
+    public long VcYanitTcp => Interlocked.Read(ref _vcYanitTcp);
+    public long GidenKomut => Interlocked.Read(ref _gidenKomut);
 
     public void GidenKaydet(ReadOnlySpan<byte> yuk, string proto, string hedef, DateTime zamanUtc)
     {
+        if (yuk.SequenceEqual("c"u8) || yuk.SequenceEqual("c\r\n"u8))
+        {
+            Interlocked.Increment(ref proto == "TCP" ? ref _vcYanitTcp : ref _vcYanitUdp);
+            return;
+        }
+        Interlocked.Increment(ref _gidenKomut);
         var parca = yuk[..Math.Min(yuk.Length, 512)];
         var metin = new string(parca.ToArray().Select(b => b is >= 32 and < 127 ? (char)b : '.').ToArray());
         var ornek = new GidenOrnek(zamanUtc, proto, hedef, yuk.Length, Convert.ToHexString(parca), metin);
