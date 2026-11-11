@@ -27,6 +27,31 @@ public sealed class Izleyici
     private readonly GecersizOrnek?[] _gecersiz = new GecersizOrnek?[GecersizOrnekSayisi];
     private int _gecersizIndeks;
 
+    // Sunucudan cihaza giden paketler (Delphi'nin komutları): biçimi çıkarmak için son örnekler, tam yük.
+    public sealed record GidenOrnek(DateTime Zaman, string Proto, string Hedef, int Uzunluk, string Hex, string Metin);
+    private const int GidenOrnekSayisi = 200;
+    private readonly GidenOrnek?[] _giden = new GidenOrnek?[GidenOrnekSayisi];
+    private int _gidenIndeks;
+
+    public void GidenKaydet(ReadOnlySpan<byte> yuk, string proto, string hedef, DateTime zamanUtc)
+    {
+        var parca = yuk[..Math.Min(yuk.Length, 512)];
+        var metin = new string(parca.ToArray().Select(b => b is >= 32 and < 127 ? (char)b : '.').ToArray());
+        var ornek = new GidenOrnek(zamanUtc, proto, hedef, yuk.Length, Convert.ToHexString(parca), metin);
+        lock (_giden)
+        {
+            _giden[_gidenIndeks] = ornek;
+            _gidenIndeks = (_gidenIndeks + 1) % GidenOrnekSayisi;
+        }
+    }
+
+    public List<GidenOrnek> GidenOrnekler()
+    {
+        lock (_giden)
+            return Enumerable.Range(1, GidenOrnekSayisi).Select(i => _giden[(_gidenIndeks - i + GidenOrnekSayisi) % GidenOrnekSayisi])
+                .TakeWhile(o => o is not null).Select(o => o!).ToList();
+    }
+
     public void GecersizKaydet(ReadOnlySpan<byte> yuk, string kaynak, DateTime alindiUtc)
     {
         var parca = yuk[..Math.Min(yuk.Length, 120)];

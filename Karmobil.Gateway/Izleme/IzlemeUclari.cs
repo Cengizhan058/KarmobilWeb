@@ -25,6 +25,7 @@ public static class IzlemeUclari
         });
 
         app.MapGet("/api/gecersiz", (Izleyici iz) => Results.Ok(iz.GecersizOrnekler()));
+        app.MapGet("/api/giden", (Izleyici iz) => Results.Ok(iz.GidenOrnekler()));
 
         app.MapGet("/api/durum", (string? cihaz, Izleyici iz, PaketIsleyici isleyici, PgDepo depo, AlarmIzleyici alarm, IOptions<GatewayAyarlari> ayar) =>
         {

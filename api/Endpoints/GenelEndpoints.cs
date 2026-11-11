@@ -14,16 +14,11 @@ public static class GenelEndpoints
 {
     private const string Araclarim = "SELECT CLIENTID FROM userclients WITH (NOLOCK) WHERE USERID = @kullaniciId";
 
-    // Genel durum: son 25 dakikada sinyal verenler hız / kontağa göre, kalanlar "veri yok" (eski genelDurum).
+    // Genel durum (eski genelDurum): son 25 dakikada sinyal verenler hız / kontağa göre, kalanlar "veri yok". Araç başına
+    // satır; sinyal / hız / kontak yeni gateway'in cihaz_durum'u daha yeniyse oradan (bkz. CanliDurum).
     private const string GenelDurum = $"""
-        SELECT
-          SUM(CASE WHEN g.SINYAL = 1 AND c.CURRENTSPEED >= 5 AND c.KONTAK = 1 THEN 1 ELSE 0 END) AS HAREKETLI,
-          SUM(CASE WHEN g.SINYAL = 1 AND c.CURRENTSPEED < 5 AND c.KONTAK = 1 THEN 1 ELSE 0 END) AS ROLANTI,
-          SUM(CASE WHEN g.SINYAL = 1 AND c.CURRENTSPEED < 5 AND c.KONTAK = 0 THEN 1 ELSE 0 END) AS PARK,
-          SUM(CASE WHEN g.SINYAL = 0 THEN 1 ELSE 0 END) AS VERIYOK,
-          COUNT(*) AS TOPLAM
+        SELECT c.CIHAZID, c.KONTROLTARIH, c.SKTARIH, c.CURRENTSPEED, c.KONTAK
         FROM clients c WITH (NOLOCK)
-        CROSS APPLY (SELECT CASE WHEN ABS(DATEDIFF(minute, c.KONTROLTARIH, GETDATE())) < 25 THEN 1 ELSE 0 END AS SINYAL) g
         WHERE c.STATUS = 1 AND c.ID IN ({Araclarim})
         """;
 
@@ -39,12 +34,14 @@ public static class GenelEndpoints
         ORDER BY rt.RAPORADI
         """;
 
-    // Bugünkü mesafe (mesafe tablosu, metre): araç başına; mesai içi MESAI (-1 = mesai tanımsız → 0).
+    // Bugünkü mesafe (eski mesafe tablosu, metre): araç başına; mesai içi MESAI (-1 = mesai tanımsız → 0). Araç listesi clients'tan
+    // (mesafe satırını eski gateway'in tetikleyicisi yazar); mesai saatleri yeni gateway hesabı için.
     private const string Mesafeler = $"""
-        SELECT c.ID, c.CIHAZID, c.PLAKA, m.MAXM - m.MINM AS MESAFE, CASE WHEN m.MESAI = -1 THEN 0 ELSE m.MESAI END AS MESAI
-        FROM mesafe m WITH (NOLOCK)
-        JOIN clients c WITH (NOLOCK) ON c.CIHAZID = m.CIHAZID AND c.STATUS = 1 AND c.ID IN ({Araclarim})
-        WHERE m.TARIH = CONVERT(date, GETDATE())
+        SELECT c.ID, c.CIHAZID, c.PLAKA, m.MAXM - m.MINM AS MESAFE, CASE WHEN m.MESAI = -1 THEN 0 ELSE m.MESAI END AS MESAI,
+               c.M1_1, c.M1_2, c.M2_1, c.M2_2, c.M3_1, c.M3_2, c.M4_1, c.M4_2, c.M5_1, c.M5_2, c.M6_1, c.M6_2, c.M7_1, c.M7_2
+        FROM clients c WITH (NOLOCK)
+        LEFT JOIN mesafe m WITH (NOLOCK) ON m.CIHAZID = c.CIHAZID AND m.TARIH = CONVERT(date, GETDATE())
+        WHERE c.STATUS = 1 AND c.ID IN ({Araclarim})
         """;
 
     // Bugünkü hızlar: araç başına en yüksek (hareket kayıtları VZ, hız ≥ 5), filo ortalaması (eski hizTablosu).
@@ -84,27 +81,60 @@ public static class GenelEndpoints
         g.MapGet("/gostergeler", (HttpContext h, OturumServisi o, SqlDb db, PgDb pg, CancellationToken ct) => Kullanici(h, o, ct, async k =>
         {
             var p = P(k);
-            var durumT = db.TekSatirAsync(GenelDurum, p, ct);
+            var durumT = db.SorguAsync(GenelDurum, p, ct);
             var alarmT = db.SorguAsync(Alarmlar, p, ct);
             var mesafeT = db.SorguAsync(Mesafeler, p, ct);
-            var hizT = db.SorguAsync(Hizlar, p, ct);
-            await Task.WhenAll(durumT, alarmT, mesafeT, hizT);
+            await Task.WhenAll(durumT, alarmT, mesafeT);
 
-            var d = durumT.Result;
-            int Say(string ad) => d?[ad] is null ? 0 : Convert.ToInt32(d[ad]);
+            var cihazlar = mesafeT.Result.Select(s => (s["CIHAZID"] as string ?? "").Trim()).ToList();
+            var canli = await CanliDurum.OkuAsync(pg, cihazlar, ct);
+            var simdi = DateTime.Now;
+            int hareketli = 0, rolanti = 0, park = 0, veriYok = 0;
+            foreach (var s in durumT.Result)
+            {
+                var sinyal = s["KONTROLTARIH"] as DateTime?;
+                var hizDeger = Convert.ToDouble(s["CURRENTSPEED"] ?? 0);
+                var kontak = (s["KONTAK"]?.ToString() ?? "").Trim() == "1";
+                if (canli?.GetValueOrDefault((s["CIHAZID"] as string ?? "").Trim()) is { } c)
+                {
+                    if (c["son_sinyal"] is DateTime yeniSinyal && (sinyal is null || yeniSinyal > sinyal)) sinyal = yeniSinyal;
+                    if (c["konum_tarih"] is DateTime kt && (s["SKTARIH"] is not DateTime sk || kt >= sk - CanliDurum.EskiGecikmePayi))
+                    {
+                        hizDeger = c["hiz"] is null ? 0 : Convert.ToDouble(c["hiz"]);
+                        if (c["kontak"] is bool k2) kontak = k2;
+                    }
+                }
+                if (sinyal is not { } t || Math.Abs((simdi - t).TotalMinutes) >= 25) veriYok++;
+                else if (kontak && hizDeger >= 5) hareketli++;
+                else if (kontak) rolanti++;
+                else if (hizDeger < 5) park++;
+            }
 
-            // Toplam km yeni gateway kapsıyorsa PostgreSQL'den (mesai içi km şimdilik eski tablodan, toplamla sınırlı).
+            // Hızlar ve hız ihlali sayısı: bugünü yeni gateway kapsıyorsa PostgreSQL'den, değilse eski konumlar'dan.
+            var pgHiz = await PgOzet.BugunHizlariAsync(pg, cihazlar, ct);
+            var hizSatirlari = pgHiz is null ? await db.SorguAsync(Hizlar, p, ct)
+                : mesafeT.Result.Where(s => pgHiz.TryGetValue((s["CIHAZID"] as string ?? "").Trim(), out var x) && x.Adet > 0)
+                    .Select(s =>
+                    {
+                        var x = pgHiz[(s["CIHAZID"] as string ?? "").Trim()];
+                        return new Dictionary<string, object?> { ["ID"] = s["ID"], ["PLAKA"] = s["PLAKA"], ["MAKS"] = x.Maks, ["TOPLAM"] = x.Toplam, ["ADET"] = x.Adet };
+                    }).ToList();
+
+            // Bugünü yeni gateway kapsıyorsa toplam ve mesai içi km PostgreSQL'den (mesai: clients M{gün}_1/_2).
             var pgMesafe = await PgOzet.BugunMesafeleriAsync(pg, mesafeT.Result.Select(s => (s["CIHAZID"] as string ?? "").Trim()), ct);
+            var pgMesai = pgMesafe is null ? null : await PgOzet.BugunMesaiMesafeleriAsync(pg, mesafeT.Result, ct);
             // Sayaç sıfırlanmış / bozuk günlerde fark eksi olabilir; 0 sayılır.
             var mesafe = mesafeT.Result.Select(s => new
             {
                 id = Convert.ToInt32(s["ID"]),
                 plaka = RaporYardimci.Metin(s["PLAKA"]),
+                veri = pgMesafe is null ? s["MESAFE"] is not null : pgMesafe.ContainsKey((s["CIHAZID"] as string ?? "").Trim()),
                 km = Math.Max(0, (pgMesafe is null ? RaporYardimci.Ondalik(s["MESAFE"]) ?? 0
                     : pgMesafe.GetValueOrDefault((s["CIHAZID"] as string ?? "").Trim())) / 1000),
-                mesaiKm = Math.Max(0, (RaporYardimci.Ondalik(s["MESAI"]) ?? 0) / 1000),
+                mesaiKm = Math.Max(0, (pgMesai is null ? RaporYardimci.Ondalik(s["MESAI"]) ?? 0
+                    : pgMesai.GetValueOrDefault((s["CIHAZID"] as string ?? "").Trim())) / 1000),
             }).ToList();
-            var hiz = hizT.Result.Select(s => new
+            var hiz = hizSatirlari.Select(s => new
             {
                 id = Convert.ToInt32(s["ID"]),
                 plaka = RaporYardimci.Metin(s["PLAKA"]),
@@ -117,12 +147,19 @@ public static class GenelEndpoints
 
             return Results.Ok(new
             {
-                durum = new { hareketli = Say("HAREKETLI"), rolanti = Say("ROLANTI"), park = Say("PARK"), veriYok = Say("VERIYOK"), toplam = Say("TOPLAM") },
-                alarmlar = alarmT.Result.Select(s => new { kod = (s["RAPORKODU"] as string ?? "").Trim(), ad = RaporYardimci.Metin(s["RAPORADI"]), adet = Convert.ToInt32(s["ADET"]) }),
+                durum = new { hareketli, rolanti, park, veriYok, toplam = durumT.Result.Count },
+                // Hız ihlali (AH) cihazın kendi paketi: yeni gateway kapsıyorsa PostgreSQL'den; XR / BA alarm servisine geçilene kadar eski tablodan.
+                alarmlar = alarmT.Result.Select(s => new
+                {
+                    kod = (s["RAPORKODU"] as string ?? "").Trim(),
+                    ad = RaporYardimci.Metin(s["RAPORADI"]),
+                    adet = pgHiz is not null && (s["RAPORKODU"] as string ?? "").Trim() == "AH" ? (int)pgHiz.Values.Sum(x => x.Ihlal) : Convert.ToInt32(s["ADET"]),
+                }),
                 mesafe = new
                 {
                     toplamKm = Math.Round(toplamKm, 1),
-                    ortalamaKm = mesafe.Count > 0 ? Math.Round(toplamKm / mesafe.Count, 1) : 0,
+                    // Eskisi gibi bugün kaydı olan araçların ortalaması.
+                    ortalamaKm = mesafe.Count(m => m.veri) is > 0 and var veriliArac ? Math.Round(toplamKm / veriliArac, 1) : 0,
                     mesaiIciKm = Math.Round(mesaiIci, 1),
                     mesaiDisiKm = Math.Round(toplamKm - mesaiIci, 1),
                     enCok = mesafe.Where(m => m.km > 0).OrderByDescending(m => m.km).Take(5).Select(m => new { m.id, m.plaka, deger = Math.Round(m.km, 1) }),

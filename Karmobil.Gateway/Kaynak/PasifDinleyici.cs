@@ -19,7 +19,7 @@ public sealed class GatewayAyarlari
 /// eşit TCP/UDP paketlerini işler. Portu dinlemez, Delphi gateway'in işine karışmaz. Yönetici yetkisi gerekir.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-public sealed class PasifDinleyici(IOptions<GatewayAyarlari> ayar, PaketIsleyici isleyici, Depo.PgDepo depo, ILogger<PasifDinleyici> log) : BackgroundService
+public sealed class PasifDinleyici(IOptions<GatewayAyarlari> ayar, PaketIsleyici isleyici, Izleme.Izleyici izleyici, Depo.PgDepo depo, ILogger<PasifDinleyici> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -52,7 +52,10 @@ public sealed class PasifDinleyici(IOptions<GatewayAyarlari> ayar, PaketIsleyici
                 while (!ct.IsCancellationRequested)
                 {
                     var n = await soket.ReceiveAsync(tampon, SocketFlags.None, ct);
-                    if (!IpParcasi.Coz(tampon.AsMemory(0, n), out var p) || p.HedefPort != a.Port) continue;
+                    if (!IpParcasi.Coz(tampon.AsMemory(0, n), out var p)) continue;
+                    // Sunucudan cihaza giden (Delphi'nin gönderdiği komutlar): yalnız örnek olarak saklanır.
+                    if (p.KaynakPort == a.Port && p.Yuk.Length > 0) { izleyici.GidenKaydet(p.Yuk.Span, p.Proto, $"{p.Hedef}:{p.HedefPort}", DateTime.UtcNow); continue; }
+                    if (p.HedefPort != a.Port) continue;
                     // Yük tampona işaret ediyor; işleyici kopyalayarak saklar (çerçeveleyici / depo).
                     isleyici.Isle(p, DateTime.UtcNow);
 

@@ -49,6 +49,31 @@ public static class PgOzet
         FROM unnest(@a, @b) WITH ORDINALITY AS w(a, b, i)
         """;
 
+    // Çok cihazın birer penceresindeki ilk ve son km (cihaz başına bir pencere).
+    private const string CokluPencereKm = """
+        SELECT w.c AS cihaz_id,
+               (SELECT km FROM konum WHERE cihaz_id = w.c AND km > 0
+                  AND tarih BETWEEN (w.a AT TIME ZONE 'Europe/Istanbul') AND (w.b AT TIME ZONE 'Europe/Istanbul')
+                ORDER BY tarih LIMIT 1) AS ilk,
+               (SELECT km FROM konum WHERE cihaz_id = w.c AND km > 0
+                  AND tarih BETWEEN (w.a AT TIME ZONE 'Europe/Istanbul') AND (w.b AT TIME ZONE 'Europe/Istanbul')
+                ORDER BY tarih DESC LIMIT 1) AS son
+        FROM unnest(@c, @a, @b) AS w(c, a, b)
+        """;
+
+    // Bugünkü hareket hızları (eski hizTablosu: VZ, hız ≥ 5) ve hız ihlali (AH) paketleri, cihaz başına.
+    private const string CokluGunHiz = """
+        SELECT cihaz_id,
+               max(hiz) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5) AS maks,
+               sum(hiz) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5) AS toplam,
+               count(*) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5) AS adet,
+               count(*) FILTER (WHERE rapor_kodu = 'AH') AS ihlal
+        FROM konum
+        WHERE cihaz_id = ANY(@cihazlar)
+          AND tarih >= (@g1 AT TIME ZONE 'Europe/Istanbul') AND tarih < (@g2 AT TIME ZONE 'Europe/Istanbul')
+        GROUP BY cihaz_id
+        """;
+
     private const string AralikSatirlari = """
         SELECT tarih AT TIME ZONE 'Europe/Istanbul' AS tarih, hiz, kontak, rapor_kodu, km
         FROM konum
@@ -317,6 +342,59 @@ public static class PgOzet
             var m = (Convert.ToDouble(r["max_km"]) - Convert.ToDouble(r["min_km"])) * 1000;
             return m is < 0 or > AzamiGunlukMetre ? 0 : Math.Round(m);
         });
+    }
+
+    /// <summary>
+    /// Bugünkü hareket hızları ve hız ihlali sayısı cihaz başına (Maks, Toplam, Adet: VZ ve hız ≥ 5; Ihlal: AH paketi).
+    /// Kaydı olmayan cihaz sözlükte yoktur. Bugün yeni gateway'in tam kapsadığı bir gün değilse ya da ulaşılamazsa null.
+    /// </summary>
+    public static async Task<Dictionary<string, (int Maks, long Toplam, long Adet, long Ihlal)>?> BugunHizlariAsync(
+        PgDb? pg, IEnumerable<string> cihazlar, CancellationToken ct)
+    {
+        var bugun = DateTime.Today;
+        if (pg is null || PgIlkGun(pg) is not { } ilkGun || bugun < ilkGun || !pg.Kullanilabilir) return null;
+        var s = await pg.SorguAsync(CokluGunHiz, p =>
+        {
+            p.AddWithValue("cihazlar", cihazlar.Distinct().ToArray());
+            p.AddWithValue("g1", NpgsqlDbType.Timestamp, Yerel(bugun));
+            p.AddWithValue("g2", NpgsqlDbType.Timestamp, Yerel(bugun.AddDays(1)));
+        }, ct);
+        return s?.ToDictionary(r => (string)r["cihaz_id"]!, r => (
+            r["maks"] is null ? 0 : Convert.ToInt32(r["maks"]), r["toplam"] is null ? 0L : Convert.ToInt64(r["toplam"]),
+            Convert.ToInt64(r["adet"]), Convert.ToInt64(r["ihlal"])));
+    }
+
+    /// <summary>
+    /// Bugünkü mesai içi mesafe (metre) cihaz başına. <paramref name="araclar"/> satırlarında CIHAZID ve clients M{gün}_1/_2
+    /// (Pazartesi = 1) kolonları olmalı; bugün mesaisi tanımsız araç sözlükte yoktur. Bugün yeni gateway'in tam kapsadığı
+    /// bir gün değilse ya da PostgreSQL'e ulaşılamazsa null.
+    /// </summary>
+    public static async Task<Dictionary<string, double>?> BugunMesaiMesafeleriAsync(
+        PgDb? pg, IEnumerable<Dictionary<string, object?>> araclar, CancellationToken ct)
+    {
+        var bugun = DateTime.Today;
+        if (pg is null || PgIlkGun(pg) is not { } ilkGun || bugun < ilkGun || !pg.Kullanilabilir) return null;
+        var g = ((int)bugun.DayOfWeek + 6) % 7 + 1;
+        var pencereler = new List<(string Cihaz, DateTime A, DateTime B)>();
+        foreach (var a in araclar)
+            if (Saat(a.GetValueOrDefault($"M{g}_1")) is { } s1 && Saat(a.GetValueOrDefault($"M{g}_2")) is { } s2 && s2 > s1)
+                pencereler.Add(((a["CIHAZID"] as string ?? "").Trim(), bugun + s1, bugun + s2));
+        if (pencereler.Count == 0) return [];
+        var km = await pg.SorguAsync(CokluPencereKm, p =>
+        {
+            p.AddWithValue("c", pencereler.Select(w => w.Cihaz).ToArray());
+            p.AddWithValue("a", NpgsqlDbType.Array | NpgsqlDbType.Timestamp, pencereler.Select(w => Yerel(w.A)).ToArray());
+            p.AddWithValue("b", NpgsqlDbType.Array | NpgsqlDbType.Timestamp, pencereler.Select(w => Yerel(w.B)).ToArray());
+        }, ct);
+        if (km is null) return null;
+        var sonuc = new Dictionary<string, double>();
+        foreach (var k in km)
+        {
+            if (k["ilk"] is null || k["son"] is null) continue;
+            var m = (Convert.ToDouble(k["son"]) - Convert.ToDouble(k["ilk"])) * 1000;
+            sonuc[(string)k["cihaz_id"]!] = m is < 0 or > AzamiGunlukMetre ? 0 : Math.Round(m);
+        }
+        return sonuc;
     }
 
     /// <summary>
