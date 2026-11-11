@@ -36,6 +36,24 @@ public static class PgGecmis
     private static readonly TimeSpan AdresPencere = TimeSpan.FromMinutes(10);
     private const double AdresMetre = 300;
 
+    // Eski gateway'in kontak süzgeci (KONTAKFILTRE): kontak kapalıyken konum paketlerini yazmaz, yalnız kontak kapandıktan
+    // sonraki ilkini yazar. Park halindeki GPS kayması anlamsız hız taşır (10 Kasım'da kontak kapalı 5.697 satır hız ≥ 5,
+    // en yüksek 488 km/s); 10 Kasım karşılaştırmasında eski kayıtla aynı sonuç. G1/G2/AT/E0/E1 süzülmez.
+    private static readonly string[] SuzulenKodlar = ["VZ", "VD", "VR", "VM", "VH", "VS", "AH", "AV"];
+
+    public static List<Dictionary<string, object?>> KontakFiltresi(List<Dictionary<string, object?>> satirlar)
+    {
+        var sonuc = new List<Dictionary<string, object?>>(satirlar.Count);
+        bool? onceki = null;
+        foreach (var s in satirlar)
+        {
+            var kontak = s["kontak"] is true;
+            if (kontak || onceki != false || !SuzulenKodlar.Contains((string)s["rapor_kodu"]!)) sonuc.Add(s);
+            onceki = kontak;
+        }
+        return sonuc;
+    }
+
     /// <summary>
     /// Eski satırlar bitişten <see cref="EslesmeSonra"/> sonrasına kadar okunmuş olmalı. PostgreSQL'e ulaşılamazsa null.
     /// <paramref name="atDahil"/>: eski yordam AT kayıtlarını da döndürüyorsa (rapor yordamları).
@@ -56,6 +74,7 @@ public static class PgGecmis
 
         // Cihaz aynı paketi iki kez gönderebiliyor (UDP yeniden gönderim).
         yeni = yeni.DistinctBy(s => ((DateTime)s["tarih"]!, (string)s["rapor_kodu"]!, Convert.ToDouble(s["enlem"]), Convert.ToDouble(s["boylam"]))).ToList();
+        yeni = KontakFiltresi(yeni);
 
         var es = eski.OrderBy(s => (DateTime)s["TARIH"]!).ToList();
         var esZaman = es.Select(s => (DateTime)s["TARIH"]!).ToArray();

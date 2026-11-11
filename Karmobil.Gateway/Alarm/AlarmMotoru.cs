@@ -43,6 +43,7 @@ public sealed class AlarmMotoru
     private sealed class AracDurumu
     {
         public DateTime SonTarih = DateTime.MinValue;
+        public bool? SonKontak;
         public bool? HizAsimi;
         public bool? HareketKuruldu, DuraklamaKuruldu, RolantiKuruldu;
         public readonly Dictionary<string, bool> BolgeIcinde = [];
@@ -68,6 +69,10 @@ public sealed class AlarmMotoru
         // Geç gelen (cihazda bekletilmiş) eski paket son durumu geri almasın.
         if (k.Tarih < d.SonTarih) return;
         d.SonTarih = k.Tarih;
+        // Eski alarm işi clients'taki son konumu okurdu: kontak kapalı park kayması ona hiç yansımazdı.
+        var suzulur = Protokol.KontakSuzgeci.Suzulur(k.Kod, k.Kontak, d.SonKontak);
+        d.SonKontak = k.Kontak;
+        if (suzulur) return;
 
         var duruyor = k.Hiz < 6;
         var hareketli = k.Hiz > 5 && k.Kontak;

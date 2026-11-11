@@ -163,7 +163,10 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
             guncellendi = now()
         """;
 
-    private static async Task DurumGuncelle(NpgsqlConnection bag, List<GelenPaket> toplu, CancellationToken ct)
+    // Cihaz başına son konum paketinin kontağı (kontak süzgeci için; açılışta bilinmez, ilk paket konumu ilerletir).
+    private readonly Dictionary<string, bool> _sonKontak = [];
+
+    private async Task DurumGuncelle(NpgsqlConnection bag, List<GelenPaket> toplu, CancellationToken ct)
     {
         var durum = new Dictionary<string, Durum>();
         foreach (var g in toplu)
@@ -173,7 +176,13 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
             if (!durum.TryGetValue(p.CihazId, out var d)) durum[p.CihazId] = d = new Durum();
             d.Sinyal = g.AlindiUtc > d.Sinyal ? g.AlindiUtc : d.Sinyal;
             d.Proto = g.Proto; d.Ip = g.Ip; d.Port = g.Port; d.Kod = p.Kod;
-            if (p.Konum is { } k && (d.Konum is null || k.TarihUtc >= d.Konum.TarihUtc)) d.Konum = k;
+            if (p.Konum is { } k && (d.Konum is null || k.TarihUtc >= d.Konum.TarihUtc))
+            {
+                // Kontak kapalı park kayması son konumu oynatmasın (eski clients gibi; bkz. KontakSuzgeci).
+                var suzulur = Protokol.KontakSuzgeci.Suzulur(p.Kod, k.Kontak, _sonKontak.TryGetValue(p.CihazId, out var sk) ? sk : null);
+                _sonKontak[p.CihazId] = k.Kontak;
+                if (!suzulur) d.Konum = k;
+            }
             switch (p.Kod)
             {
                 case "VN" when p.Alanlar.Length > 0: d.Gsm = p.Alanlar[0].Trim(); break;

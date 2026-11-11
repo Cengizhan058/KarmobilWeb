@@ -21,6 +21,7 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
     private readonly ConcurrentDictionary<(IPAddress, int), Akis> _akislar = new();
     // AT paketinden konum satırı türetmek için her cihazın son bilinen konumu (açılışta cihaz_durum'dan yüklenir).
     private readonly ConcurrentDictionary<string, KonumVerisi> _sonKonum = new();
+    private readonly ConcurrentDictionary<string, bool> _sonKontak = new();
     private long _paket, _gecersiz;
 
     public void SonKonumEkle(string cihaz, KonumVerisi k) => _sonKonum.AddOrUpdate(cihaz, k, (_, eski) => k.TarihUtc >= eski.TarihUtc ? k : eski);
@@ -99,7 +100,13 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
         izleyici.Kaydet(g);
         depo.Ekle(g);
 
-        if (paket.Konum is { } k) SonKonumEkle(paket.CihazId, k);
+        if (paket.Konum is { } k)
+        {
+            // Türetilen satır eski gateway gibi park yerindeki konumu alsın (kontak kapalı kayma son konumu ilerletmez).
+            var once = _sonKontak.TryGetValue(paket.CihazId, out var sk) ? sk : (bool?)null;
+            _sonKontak[paket.CihazId] = k.Kontak;
+            if (!KontakSuzgeci.Suzulur(paket.Kod, k.Kontak, once)) SonKonumEkle(paket.CihazId, k);
+        }
         else if (paket.AtTuret(_sonKonum.GetValueOrDefault(paket.CihazId), alindiUtc) is { } turetilen)
             depo.Ekle(g with { Paket = turetilen });
     }

@@ -27,7 +27,7 @@ public static class PgOzet
     private const string Gunluk = """
         SELECT (tarih AT TIME ZONE 'Europe/Istanbul')::date AS gun,
                min(km) FILTER (WHERE km > 0) AS min_km, max(km) FILTER (WHERE km > 0) AS max_km,
-               max(hiz) AS azami_hiz,
+               max(hiz) FILTER (WHERE kontak) AS azami_hiz,
                count(*) FILTER (WHERE rapor_kodu = 'AH' AND kontak) AS ihlal,
                min(tarih) FILTER (WHERE rapor_kodu = 'G2') AT TIME ZONE 'Europe/Istanbul' AS ilk_kontak,
                max(tarih) FILTER (WHERE rapor_kodu = 'G1') AT TIME ZONE 'Europe/Istanbul' AS son_kontak
@@ -61,13 +61,13 @@ public static class PgOzet
         FROM unnest(@c, @a, @b) AS w(c, a, b)
         """;
 
-    // Bugünkü hareket hızları (eski hizTablosu: VZ, hız ≥ 5) ve hız ihlali (AH) paketleri, cihaz başına.
+    // Bugünkü hareket hızları (eski hizTablosu: VZ, hız ≥ 5) ve hız ihlali (AH), kontak açık satırlar (eski gateway kontak kapalıları yazmazdı).
     private const string CokluGunHiz = """
         SELECT cihaz_id,
-               max(hiz) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5) AS maks,
-               sum(hiz) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5) AS toplam,
-               count(*) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5) AS adet,
-               count(*) FILTER (WHERE rapor_kodu = 'AH') AS ihlal
+               max(hiz) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5 AND kontak) AS maks,
+               sum(hiz) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5 AND kontak) AS toplam,
+               count(*) FILTER (WHERE rapor_kodu = 'VZ' AND hiz >= 5 AND kontak) AS adet,
+               count(*) FILTER (WHERE rapor_kodu = 'AH' AND kontak) AS ihlal
         FROM konum
         WHERE cihaz_id = ANY(@cihazlar)
           AND tarih >= (@g1 AT TIME ZONE 'Europe/Istanbul') AND tarih < (@g2 AT TIME ZONE 'Europe/Istanbul')
