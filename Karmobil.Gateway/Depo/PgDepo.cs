@@ -8,7 +8,7 @@ namespace Karmobil.Gateway.Depo;
 /// Paketleri kuyruktan toplu olarak PostgreSQL'e yazar: ham_paket ve konum COPY ile, cihaz_durum tek UPSERT ile.
 /// Veritabanı geçici olarak erişilemezse kuyruk dolana kadar bekletir ve yeniden dener; paket kaybı günlüğe yazılır.
 /// </summary>
-public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : BackgroundService
+public sealed class PgDepo(NpgsqlDataSource kaynak, Adres.Adresci adresci, ILogger<PgDepo> log) : BackgroundService
 {
     private const int KuyrukBoyu = 200_000, TopluBoy = 2_000;
     private readonly Channel<GelenPaket> _kuyruk = Channel.CreateBounded<GelenPaket>(
@@ -85,9 +85,27 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    // konum.adres ve cihaz_durum.adres kolonları (sema.sql) eklenmişse adres yazılır; eklenince yeniden başlatmadan
+    // devreye girsin diye 10 dakikada bir yeniden bakılır.
+    private bool _adresKolonu;
+    private DateTime _adresKontrol = DateTime.MinValue;
+
+    public bool AdresYaziliyor => _adresKolonu && adresci.Hazir;
+
+    private async Task<bool> AdresKolonu(NpgsqlConnection bag, CancellationToken ct)
+    {
+        if (DateTime.UtcNow < _adresKontrol) return _adresKolonu;
+        await using var cmd = new NpgsqlCommand(
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'adres' AND table_name IN ('konum', 'cihaz_durum')", bag);
+        _adresKolonu = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)) == 2;
+        _adresKontrol = DateTime.UtcNow.AddMinutes(10);
+        return _adresKolonu;
+    }
+
     private async Task Yaz(List<GelenPaket> toplu, CancellationToken ct)
     {
         await using var bag = await kaynak.OpenConnectionAsync(ct);
+        var adresli = await AdresKolonu(bag, ct);
         await using var tx = await bag.BeginTransactionAsync(ct);
 
         await using (var ham = await bag.BeginBinaryImportAsync(
@@ -113,7 +131,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         if (konumlar.Count > 0)
         {
             await using var kc = await bag.BeginBinaryImportAsync(
-                "COPY konum (cihaz_id, tarih, alindi, rapor_kodu, sira, enlem, boylam, hiz, hiz_knot, yon, uydu, km, yukseklik, kontak, ip, durum, alarm) FROM STDIN (FORMAT BINARY)", ct);
+                $"COPY konum (cihaz_id, tarih, alindi, rapor_kodu, sira, enlem, boylam, hiz, hiz_knot, yon, uydu, km, yukseklik, kontak, ip, durum, alarm{(adresli ? ", adres" : "")}) FROM STDIN (FORMAT BINARY)", ct);
             foreach (var g in konumlar)
             {
                 var k = g.Paket.Konum!;
@@ -135,16 +153,21 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
                 await Bos(kc, g.Ip, NpgsqlDbType.Inet, ct);
                 await Bos(kc, g.Paket.Durum, NpgsqlDbType.Text, ct);
                 await Bos(kc, g.Paket.Alarm, NpgsqlDbType.Text, ct);
+                if (adresli) await Bos(kc, adresci.Bul(k.Enlem, k.Boylam), NpgsqlDbType.Text, ct);
             }
             await kc.CompleteAsync(ct);
         }
 
-        await DurumGuncelle(bag, toplu, ct);
+        await DurumGuncelle(bag, toplu, adresli, ct);
         await tx.CommitAsync(ct);
     }
 
     // Her cihaz için toplu içindeki en son bilgi tek satırda birleştirilir; konum yalnız daha yeniyse ilerler.
-    private const string DurumSql = """
+    private static readonly string DurumSql = DurumSqlAdressiz
+        .Replace("aku, guncellendi)", "aku, adres, guncellendi)").Replace("@aku)", "@aku, @adres)")
+        .Replace("gsm = COALESCE", "adres = CASE WHEN EXCLUDED.konum_tarih > d.konum_tarih OR d.konum_tarih IS NULL THEN EXCLUDED.adres ELSE d.adres END, gsm = COALESCE");
+
+    private const string DurumSqlAdressiz = """
         INSERT INTO cihaz_durum AS d (cihaz_id, son_sinyal, proto, ip, port, son_kod, konum_tarih, enlem, boylam, hiz, yon, kontak, km, uydu, gsm, imsi, model, surum, aku, guncellendi)
         SELECT * , now() FROM unnest(@cihaz, @sinyal, @proto, @ip, @port, @kod, @ktarih, @enlem, @boylam, @hiz, @yon, @kontak, @km, @uydu, @gsm, @imsi, @model, @surum, @aku)
         ON CONFLICT (cihaz_id) DO UPDATE SET
@@ -166,7 +189,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
     // Cihaz başına son konum paketinin kontağı (kontak süzgeci için; açılışta bilinmez, ilk paket konumu ilerletir).
     private readonly Dictionary<string, bool> _sonKontak = [];
 
-    private async Task DurumGuncelle(NpgsqlConnection bag, List<GelenPaket> toplu, CancellationToken ct)
+    private async Task DurumGuncelle(NpgsqlConnection bag, List<GelenPaket> toplu, bool adresli, CancellationToken ct)
     {
         var durum = new Dictionary<string, Durum>();
         foreach (var g in toplu)
@@ -193,7 +216,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         }
 
         var l = durum.ToList();
-        await using var cmd = new NpgsqlCommand(DurumSql, bag);
+        await using var cmd = new NpgsqlCommand(adresli ? DurumSql : DurumSqlAdressiz, bag);
         cmd.Parameters.Add(Dizi("cihaz", l.Select(x => x.Key), NpgsqlDbType.Text));
         cmd.Parameters.Add(Dizi("sinyal", l.Select(x => x.Value.Sinyal), NpgsqlDbType.TimestampTz));
         cmd.Parameters.Add(Dizi("proto", l.Select(x => x.Value.Proto), NpgsqlDbType.Char));
@@ -213,6 +236,7 @@ public sealed class PgDepo(NpgsqlDataSource kaynak, ILogger<PgDepo> log) : Backg
         cmd.Parameters.Add(Dizi("model", l.Select(x => x.Value.Model), NpgsqlDbType.Text));
         cmd.Parameters.Add(Dizi("surum", l.Select(x => x.Value.Surum), NpgsqlDbType.Text));
         cmd.Parameters.Add(Dizi("aku", l.Select(x => x.Value.Aku), NpgsqlDbType.Text));
+        if (adresli) cmd.Parameters.Add(Dizi("adres", l.Select(x => x.Value.Konum is { } k ? adresci.Bul(k.Enlem, k.Boylam) : null), NpgsqlDbType.Text));
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS konum (
     PRIMARY KEY (tarih, id)
 ) PARTITION BY RANGE (tarih);
 ALTER TABLE konum ADD COLUMN IF NOT EXISTS durum text, ADD COLUMN IF NOT EXISTS alarm text;
+-- Adres (eski konumlar.KONUM; gateway eski haritadan bulur). Kolon yokken gateway adressiz yazar.
+ALTER TABLE konum ADD COLUMN IF NOT EXISTS adres text;
 CREATE INDEX IF NOT EXISTS konum_cihaz_tarih ON konum (cihaz_id, tarih DESC);
 
 -- Cihazın son durumu (eski clients.SK* / KONTROLTARIH / IPNO / CONNTYPE alanlarının karşılığı).
@@ -66,6 +68,8 @@ CREATE TABLE IF NOT EXISTS cihaz_durum (
     aku             text,                       -- GB alanları (ham)
     guncellendi     timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE cihaz_durum ADD COLUMN IF NOT EXISTS adres text;  -- son konumun adresi (eski clients.SKKONUM)
 
 -- Aylık bölüm açar (yoksa). Gateway her açılışta ve günde bir bu ay + sonraki ay için çağırır.
 CREATE OR REPLACE FUNCTION bolum_hazirla(ay date) RETURNS void

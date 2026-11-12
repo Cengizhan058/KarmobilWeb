@@ -15,6 +15,8 @@ public sealed class GatewayAyarlari
     public int Port { get; set; } = 6080;
     /// <summary>Dinlenecek ağ arayüzünün IP adresi (sunucunun iç IP'si).</summary>
     public string ArayuzIp { get; set; } = "";
+    /// <summary>Eski gateway'in adres haritası (default.map); göreli yol uygulama klasörüne göre.</summary>
+    public string AdresHaritasi { get; set; } = @"Map\default.map";
 }
 
 /// <summary>

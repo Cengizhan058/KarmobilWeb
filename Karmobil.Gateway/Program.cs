@@ -24,6 +24,7 @@ builder.WebHost.UseUrls(oynat is null ? builder.Configuration["Gateway:IzlemeAdr
 var baglanti = builder.Configuration.GetConnectionString("Postgres")
     ?? throw new InvalidOperationException("ConnectionStrings:Postgres tanımlı değil.");
 builder.Services.AddSingleton(_ => new NpgsqlDataSourceBuilder(baglanti) { Name = "KarmobilGateway" }.Build());
+builder.Services.AddSingleton<Karmobil.Gateway.Adres.Adresci>().AddHostedService(sp => sp.GetRequiredService<Karmobil.Gateway.Adres.Adresci>());
 builder.Services.AddSingleton<PgDepo>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PgDepo>());
 builder.Services.AddSingleton<Izleyici>();

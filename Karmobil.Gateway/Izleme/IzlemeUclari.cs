@@ -28,7 +28,7 @@ public static class IzlemeUclari
         app.MapGet("/api/giden", (Izleyici iz) => Results.Ok(iz.GidenOrnekler()));
 
         app.MapGet("/api/durum", (string? cihaz, Izleyici iz, PaketIsleyici isleyici, PgDepo depo, AlarmIzleyici alarm, IOptions<GatewayAyarlari> ayar,
-            Oturumlar oturumlar, KomutGonderici komut) =>
+            Oturumlar oturumlar, KomutGonderici komut, Adres.Adresci adresci) =>
         {
             var aktif = iz.AktifCihaz(TimeSpan.FromMinutes(5));
             var paketler = iz.SonPaketler(100, string.IsNullOrWhiteSpace(cihaz) ? null : cihaz.Trim());
@@ -46,6 +46,7 @@ public static class IzlemeUclari
                 giden = new { komut = iz.GidenKomut, vcYanitUdp = iz.VcYanitUdp, vcYanitTcp = iz.VcYanitTcp },
                 // Aktif dinlemede: cihaz oturumları ve cihazkomut kuyruğu.
                 oturum = oturumlar.Sayi,
+                adres = new { hazir = adresci.Hazir, yaziliyor = depo.AdresYaziliyor, yolParcasi = adresci.KayitSayisi, dosya = adresci.Dosya, hata = adresci.Hata },
                 komutKuyrugu = new
                 {
                     etkin = komut.Etkin,

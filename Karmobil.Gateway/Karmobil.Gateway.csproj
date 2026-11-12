@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Karmobil.Gateway</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UserSecretsId>karmobil-gateway-3b8e51c4</UserSecretsId>
   </PropertyGroup>
 

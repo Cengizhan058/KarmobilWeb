@@ -6,7 +6,8 @@ namespace Karmobil.Api.Data;
 
 /// <summary>
 /// Geçmiş izleme ve rapor noktaları yeni gateway'in konum tablosundan: GPS saati doğru, park halindeki paketler de var.
-/// Adres (eski gateway'in yerel haritasından), sürücü kartı, ısı ve kadran km henüz yalnız eski kayıtlarda olduğu için
+/// Adres eşleşen eski kayıttan (eski gateway'in seçimi), eşi yoksa yeni gateway'in aynı haritadan bulduğu adresten.
+/// Sürücü kartı, ısı ve kadran km henüz yalnız eski kayıtlarda olduğu için
 /// her nokta saklı yordamın döndürdüğü eski satırla eşleştirilir. Çıktı yordam satırlarıyla aynı biçimdedir
 /// (eşleşen satırın tüm kolonları korunur; eşsiz noktada yordamın kolonları boş gelir).
 /// </summary>
@@ -20,8 +21,9 @@ public static class PgGecmis
     private static readonly string[] AracKolonlari = ["PLAKA", "CLID", "CIHAZID", "CLIENTID", "SOFOR"];
 
     private const string Sorgu = """
-        SELECT id, tarih AT TIME ZONE 'Europe/Istanbul' AS tarih, enlem, boylam, hiz, yon, kontak, rapor_kodu, alarm, durum, km
-        FROM konum
+        SELECT id, tarih AT TIME ZONE 'Europe/Istanbul' AS tarih, enlem, boylam, hiz, yon, kontak, rapor_kodu, alarm, durum, km,
+               to_jsonb(k) ->> 'adres' AS adres -- kolon eklenmemişse boş
+        FROM konum k
         WHERE cihaz_id = @cihaz
           AND tarih > (@t1 AT TIME ZONE 'Europe/Istanbul') AND tarih < (@t2 AT TIME ZONE 'Europe/Istanbul')
           AND rapor_kodu = ANY(@kodlar)
@@ -130,7 +132,8 @@ public static class PgGecmis
                 ["_km"] = km,
             };
             foreach (var a in AdresKolonlari)
-                satir[a] = m?.GetValueOrDefault(a) is string adres && !string.IsNullOrWhiteSpace(adres) ? adres : YakinAdres(es, esZaman, zaman, lat, lon, a);
+                satir[a] = m?.GetValueOrDefault(a) is string adres && !string.IsNullOrWhiteSpace(adres) ? adres
+                    : y["adres"] as string ?? YakinAdres(es, esZaman, zaman, lat, lon, a);
             sonuc.Add(satir);
         }
 

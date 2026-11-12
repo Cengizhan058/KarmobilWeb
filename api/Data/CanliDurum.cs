@@ -14,8 +14,9 @@ public static class CanliDurum
         SELECT cihaz_id,
                son_sinyal AT TIME ZONE 'Europe/Istanbul'  AS son_sinyal,
                konum_tarih AT TIME ZONE 'Europe/Istanbul' AS konum_tarih,
-               enlem, boylam, hiz, yon, kontak, km
-        FROM cihaz_durum WHERE cihaz_id = ANY(@idler)
+               enlem, boylam, hiz, yon, kontak, km,
+               to_jsonb(d) ->> 'adres' AS adres -- kolon eklenmemişse boş
+        FROM cihaz_durum d WHERE cihaz_id = ANY(@idler)
         """;
 
     // Eski gateway TARIH'e kendi işleme saatini yazar (gerçek andan geç); bu payın içindeki eski konum yeniyi geçemez.
@@ -24,7 +25,7 @@ public static class CanliDurum
     private static readonly TimeSpan VeriYokSuresi = TimeSpan.FromMinutes(24);
 
     /// <summary>
-    /// Cihazların cihaz_durum satırları (son_sinyal, konum_tarih yerel saat; enlem, boylam, hiz, yon, kontak, km),
+    /// Cihazların cihaz_durum satırları (son_sinyal, konum_tarih yerel saat; enlem, boylam, hiz, yon, kontak, km, adres),
     /// cihaz kimliğine göre. Tanımlı değilse ya da ulaşılamazsa null.
     /// </summary>
     public static async Task<Dictionary<string, Dictionary<string, object?>>?> OkuAsync(PgDb pg, IEnumerable<string> cihazlar, CancellationToken ct)
@@ -59,6 +60,7 @@ public static class CanliDurum
                     Hiz = d["hiz"] is null ? 0 : Convert.ToDouble(d["hiz"]),
                     Yon = d["yon"] is null ? 0 : Convert.ToDouble(d["yon"]),
                     Kontak = d["kontak"] as bool? ?? a.Kontak,
+                    Adres = d["adres"] as string ?? a.Adres,
                 };
             }
             return y with { Durum = Durum(y, simdi) };
