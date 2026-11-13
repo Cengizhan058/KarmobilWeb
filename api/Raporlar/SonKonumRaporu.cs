@@ -7,7 +7,8 @@ namespace Karmobil.Api.Raporlar;
 /// Kullanıcının (userclients) aktif araçlarının son durumunu listeler. Eski ekranda araç/tarih seçimi yoktu;
 /// üst menüdeki filo (groupId) ve durum süzgeci (filterId) parametre olarak gelir.
 /// Durum kuralı: son sinyal 24 saatten eskiyse "Veri Yok", hız &lt; 5 ise kontağa göre Rolanti/Park, değilse Hareketli.
-/// Sinyal zamanı, hız, kontak ve km sayacı yeni gateway'in cihaz_durum tablosu daha yeniyse oradan (bkz. CanliDurum).
+/// Sinyal zamanı, hız, kontak, km sayacı ve adres yeni gateway'in cihaz_durum tablosu daha yeniyse oradan (bkz. CanliDurum);
+/// bu durumda POI (checkPOI) de yeni konumla yeniden bakılır.
 /// </summary>
 public sealed class SonKonumRaporu : IRapor
 {
@@ -19,7 +20,7 @@ public sealed class SonKonumRaporu : IRapor
                                ELSE 'Hareketli' END END) AS DURUM,
                DATEDIFF(minute, c.LASTSTOP, GETDATE()) AS PARKSURESI,
                c.HATA, c.GPSHATA, c.CURRENTSPEED,
-               CONCAT(dbo.checkPOI(@kullaniciId, c.SKX, c.SKY), ' ', c.SKKONUM) AS KONUM,
+               dbo.checkPOI(@kullaniciId, c.SKX, c.SKY) AS POI, c.SKKONUM,
                dbo.surucuBul(@kullaniciId, c.SOFOR) AS CSURUCU,
                dbo.filoBul(@kullaniciId, c.ID) AS FILOADI
         FROM clients c WITH (NOLOCK), userclients u WITH (NOLOCK)
@@ -64,14 +65,18 @@ public sealed class SonKonumRaporu : IRapor
             ? await CanliDurum.OkuAsync(pg, kayitlar.Select(k => (k["CIHAZID"] as string ?? "").Trim()), ct)
             : null;
         var simdi = DateTime.Now;
+        if (canli is not null)
+        {
+            foreach (var k in kayitlar)
+                if (canli.GetValueOrDefault((k["CIHAZID"] as string ?? "").Trim()) is { } d) CanliUygula(k, d, simdi);
+            await PoiYenile(db, istek.Kullanici.Id, kayitlar, ct);
+        }
 
         var satirlar = new List<Dictionary<string, object?>>();
         foreach (var k in kayitlar)
         {
-            if (canli?.GetValueOrDefault((k["CIHAZID"] as string ?? "").Trim()) is { } d) CanliUygula(k, d, simdi);
-
             var hizHam = k["CURRENTSPEED"] is { } h ? Convert.ToInt64(h) : 0L;
-            var konum = RaporYardimci.Metin(k["KONUM"]);
+            var konum = RaporYardimci.Metin($"{k["POI"]} {k["SKKONUM"]}");
             if ((k["HATA"] as string)?.Trim() == "9") konum = "GPRS Bağlantı Hatası";
             var gpsHata = (k["GPSHATA"]?.ToString() ?? "0").Trim();
             if (gpsHata != "0" && hizHam != 20) konum = "GPS Hatası - Konum verisi alınamıyor";
@@ -137,6 +142,8 @@ public sealed class SonKonumRaporu : IRapor
             (k["SKTARIH"] is not DateTime skTarih || konumTarihi >= skTarih - CanliDurum.EskiGecikmePayi))
         {
             k["CURRENTSPEED"] = d["hiz"] is null ? 0 : Convert.ToInt64(d["hiz"]);
+            if (d["adres"] is string adres) k["SKKONUM"] = adres;
+            if (d["enlem"] is { } enlem && d["boylam"] is { } boylam) k["YENI_KONUM"] = (Convert.ToDouble(boylam), Convert.ToDouble(enlem));
             if (d["kontak"] is bool kontak) k["KONTAK"] = kontak ? "1" : "0";
             if (d["km"] is { } km && RaporYardimci.Ondalik(k["SKMESAFE"]) is { } skMesafe && RaporYardimci.Ondalik(k["KADRAN_KM"]) is { } kadran)
             {
@@ -149,6 +156,26 @@ public sealed class SonKonumRaporu : IRapor
         k["DURUM"] = k["KONTROLTARIH"] is not DateTime t || Math.Abs((simdi - t).TotalHours) > 24 ? "Veri Yok"
             : hiz < 5 ? ((k["KONTAK"]?.ToString() ?? "").Trim() == "1" ? "Rolanti" : "Park")
             : "Hareketli";
+    }
+
+    /// <summary>Yeni konumu kullanılan araçların POI'si (eski checkPOI, SKX = boylam, SKY = enlem sırasıyla) tek sorguda.</summary>
+    private static async Task PoiYenile(SqlDb db, int kullaniciId, List<Dictionary<string, object?>> kayitlar, CancellationToken ct)
+    {
+        // SQL Server parametre sınırı (2100) için 500'lük parçalar.
+        foreach (var yeni in kayitlar.Where(k => k.ContainsKey("YENI_KONUM")).Chunk(500))
+        {
+            var p = new Dictionary<string, object?> { ["kullaniciId"] = kullaniciId.ToString() };
+            var degerler = new List<string>();
+            for (var i = 0; i < yeni.Length; i++)
+            {
+                var (x, y) = ((double, double))yeni[i]["YENI_KONUM"]!;
+                p[$"x{i}"] = x; p[$"y{i}"] = y;
+                degerler.Add($"({i}, @x{i}, @y{i})");
+            }
+            var poi = await db.SorguAsync(
+                $"SELECT v.i, dbo.checkPOI(@kullaniciId, v.x, v.y) AS POI FROM (VALUES {string.Join(", ", degerler)}) v(i, x, y)", p, ct);
+            foreach (var s in poi) yeni[Convert.ToInt32(s["i"])]["POI"] = s["POI"];
+        }
     }
 
     /// <summary>Eski zamanCevir3: dakikayı "X sa Y dk " biçimine çevirir.</summary>
