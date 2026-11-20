@@ -23,7 +23,7 @@ public sealed class KomutGonderici(IOptions<GatewayAyarlari> ayar, IConfiguratio
     private static readonly TimeSpan OturumOmru = TimeSpan.FromMinutes(10);
 
     private const string Bekleyenler = """
-        SELECT ID, LTRIM(RTRIM(CIHAZID)) AS CIHAZID, LTRIM(RTRIM(KOMUT)) AS KOMUT
+        SELECT ID, LTRIM(RTRIM(CIHAZID)) AS CIHAZID, LTRIM(RTRIM(KOMUT)) AS KOMUT, NUM1, NUM2, NUM3, NUM4
         FROM cihazkomut WITH (NOLOCK)
         WHERE STATUS = 0
         """;
@@ -74,16 +74,18 @@ public sealed class KomutGonderici(IOptions<GatewayAyarlari> ayar, IConfiguratio
         await b.OpenAsync(ct);
 
         // Bekleyen satırlar az (bağlanmayan cihazlarınkiler dahil ~200); süzme burada (SQL Server 2012'de STRING_SPLIT yok).
-        var satirlar = new List<(long Id, string Cihaz, string Komut)>();
+        var satirlar = new List<(long Id, string Cihaz, string Komut, double[] Num)>();
         await using (var k = new SqlCommand(Bekleyenler, b))
         await using (var r = await k.ExecuteReaderAsync(ct))
             while (await r.ReadAsync(ct))
-                if (r["CIHAZID"] is string c && cihazlar.Contains(c)) satirlar.Add((Convert.ToInt64(r["ID"]), c, r["KOMUT"] as string ?? ""));
+                if (r["CIHAZID"] is string c && cihazlar.Contains(c))
+                    satirlar.Add((Convert.ToInt64(r["ID"]), c, r["KOMUT"] as string ?? "",
+                        [Sayi(r["NUM1"]), Sayi(r["NUM2"]), Sayi(r["NUM3"]), Sayi(r["NUM4"])]));
 
         var bilinmeyen = new Dictionary<string, int>();
-        foreach (var (id, cihaz, komut) in satirlar)
+        foreach (var (id, cihaz, komut, n) in satirlar)
         {
-            if (Yanit.Komut(komut, cihaz) is not { } veri) { bilinmeyen[komut] = bilinmeyen.GetValueOrDefault(komut) + 1; continue; }
+            if (Yanit.Komut(komut, cihaz, n[0], n[1], n[2], n[3]) is not { } veri) { bilinmeyen[komut] = bilinmeyen.GetValueOrDefault(komut) + 1; continue; }
             if (!await oturumlar.Gonder(cihaz, veri, OturumOmru, ct)) continue;
             await using var g = new SqlCommand(Gonderildi, b);
             g.Parameters.AddWithValue("@id", id);
@@ -92,6 +94,8 @@ public sealed class KomutGonderici(IOptions<GatewayAyarlari> ayar, IConfiguratio
         }
         Bilinmeyen = bilinmeyen;
     }
+
+    private static double Sayi(object o) => o is DBNull or null ? 0 : Convert.ToDouble(o);
 
     private async Task Uyandir(CancellationToken ct)
     {

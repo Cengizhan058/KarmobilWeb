@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Karmobil.Gateway.Protokol;
@@ -33,12 +34,20 @@ public static class Yanit
     /// <summary>
     /// cihazkomut satırının cihaza giden hali; biçimi henüz yakalanmamış komutlarda null (gönderilmez, beklemede kalır).
     /// SK (anlık konum / uyandırma; `fix` işi ve sitedeki düğme): alansız.
+    /// Cihaz programlama (2026-11-20, test aracına siteden gönderilip Delphi'nin paketi yakalandı): alanlar 1D ile ayrılır.
+    ///   PZ (hareketliyken gönderim sn) / PM (mesafe km): NUM1 (açık/kapalı) 1D NUM2 (değer), ör. "PZ 1 boş CIHAZ 1␝5".
+    ///   PH (hız limiti): NUM1 1D NUM2 (sınır) 1D NUM3 (30) 1D NUM4 (5), ör. "PH 1 boş CIHAZ 0␝120␝30␝5".
+    /// PD (dururken gönderim), CIKIS4 (motor blokajı; Traccar cihazlarında dbo.trcRequest ile ayrıca gider) ve TCP henüz yakalanmadı.
     /// </summary>
-    public static byte[]? Komut(string komut, string cihaz) => komut switch
+    public static byte[]? Komut(string komut, string cihaz, double num1 = 0, double num2 = 0, double num3 = 0, double num4 = 0) => komut switch
     {
         "SK" => Cerceve($"SK{Lf}1{Lf}{Lf}{cihaz}{Lf}"),
+        "PZ" or "PM" => Cerceve($"{komut}{Lf}1{Lf}{Lf}{cihaz}{Lf}{Sayi(num1)}{Gs}{Sayi(num2)}"),
+        "PH" => Cerceve($"PH{Lf}1{Lf}{Lf}{cihaz}{Lf}{Sayi(num1)}{Gs}{Sayi(num2)}{Gs}{Sayi(num3)}{Gs}{Sayi(num4)}"),
         _ => null,
     };
+
+    private static string Sayi(double d) => d.ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>Gelen pakete Delphi'nin verdiği yanıt; yoksa null.</summary>
     public static byte[]? Ne(Paket p, string proto) => p.Kod switch

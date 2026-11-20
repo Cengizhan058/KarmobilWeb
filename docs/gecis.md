@@ -34,6 +34,8 @@ http://10.58.27.158:8090/api/durum:
 3. `checkalarms` ve `fix` işlerini yeniden etkinleştirin.
 
 ## Bilinen eksik
-- Hız sınırı (PH), cihaz ayarları (PD, PZ, PM), çıkış/motor kilidi (CIKIS4) komutlarının cihaza giden biçimi bilinmiyor:
-  gönderilmez, kuyrukta bekler (`komutKuyrugu.bilinmeyen`). Kapatmadan önce siteden birer kez gönderilirse pasif dinleyici
-  biçimi yakalar (`/api/giden`), eklenir.
+- Cihaz programlama: PZ (hareketliyken gönderim), PM (mesafe), PH (hız limiti) biçimi 2026-11-20'de test aracıyla yakalandı ve eklendi
+  (bayt bayt aynı). PD (dururken gönderim) ve TCP henüz yakalanmadı (son kullanım 2023): gönderilmez, kuyrukta bekler
+  (`komutKuyrugu.bilinmeyen`). Biri gerektiğinde siteden bir kez gönderilirse `/api/giden`'de görülür, eklenir.
+- Motor blokajı (CIKIS4) Traccar'a bağlı cihazlarda dbo.trcRequest ile Traccar üzerinden gider (gateway'den bağımsız). Karmobil
+  cihazında biçimi yakalanmadı; şu an blokaj donanımı tanımlı araç yok (clients.MOTOR 0/1 olan aktif araç bulunursa tekrar bakılmalı).
