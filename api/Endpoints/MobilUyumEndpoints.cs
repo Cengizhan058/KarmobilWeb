@@ -51,8 +51,10 @@ public static class MobilUyumEndpoints
 
         // Girişin yönlendirdiği eski ana sayfa. Uygulamanın HTTP istemcisi yönlendirmeyi izleyip 200 bekliyor;
         // tarayıcıyla gelen eski yer imleri de yeni arayüzü görsün.
-        grup.MapGet("/index.asp", (IWebHostEnvironment ortam) =>
+        // Android'de istemci yalnız son cevabın başlıklarını görüyor: gelen oturum çerezi bu cevapta da yazılır.
+        grup.MapGet("/index.asp", (HttpContext http, IWebHostEnvironment ortam, AuthKey anahtar) =>
         {
+            if (http.Request.Cookies.TryGetValue(Cerez, out var token) && !string.IsNullOrEmpty(token)) CerezYaz(http, token, anahtar);
             var arayuz = Path.Combine(ortam.ContentRootPath, "wwwroot", "index.html");
             return File.Exists(arayuz)
                 ? Results.File(arayuz, "text/html; charset=utf-8")
