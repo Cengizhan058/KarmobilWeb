@@ -26,6 +26,10 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
 
     public void SonKonumEkle(string cihaz, KonumVerisi k) => _sonKonum.AddOrUpdate(cihaz, k, (_, eski) => k.TarihUtc >= eski.TarihUtc ? k : eski);
 
+    /// <summary>Son paketinde kontağı açık cihazlar ve son konumlarının GPS zamanı (konumu yoksa null).</summary>
+    public IEnumerable<(string Cihaz, DateTime? KonumUtc)> KontagiAcik() =>
+        _sonKontak.Where(x => x.Value).Select(x => (x.Key, _sonKonum.TryGetValue(x.Key, out var k) ? k.TarihUtc : (DateTime?)null));
+
     public long PaketSayisi => Interlocked.Read(ref _paket);
     public long GecersizSayisi => Interlocked.Read(ref _gecersiz);
     public int AcikAkis => _akislar.Count;

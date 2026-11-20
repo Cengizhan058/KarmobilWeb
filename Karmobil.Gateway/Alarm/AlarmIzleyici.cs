@@ -7,11 +7,19 @@ namespace Karmobil.Gateway.Alarm;
 /// <summary>
 /// Alarm servisi (eski MSSQL checkalarms işinin karşılığı). Ayarları dakikada bir MSSQL'den okur (yalnız okuma), alarmı tanımlı
 /// araçların yeni konum satırlarını birkaç saniyede bir PostgreSQL'den çeker, AlarmMotoru ile değerlendirip alarm tablosuna yazar.
-/// ConnectionStrings:Karmobil (MSSQL) tanımlı değilse çalışmaz. Şimdilik yalnız kaydeder; e-posta/SMS gönderimi eski işte
-/// (Delphi kapanınca buraya taşınacak).
+/// ConnectionStrings:Karmobil (MSSQL) tanımlı değilse çalışmaz.
+/// Gateway:AlarmBildirim = true ise her alarm için eski checkAlarms gibi dbo.sendAlarm (mailalarm alıcılarına Database Mail,
+/// profil 'alarmats', mailalarmLogs) ve dbo.sendSMSAlarm (smsalarm, messageout) çağrılır; konu, gövde ve kod eskisiyle aynı.
+/// Eski `checkalarms` işi açıkken çift gönderim olmaması için varsayılan kapalı; Delphi kapatılırken iş durdurulup açılır.
 /// </summary>
-public sealed class AlarmIzleyici(NpgsqlDataSource pg, IConfiguration ayar, ILogger<AlarmIzleyici> log) : BackgroundService
+public sealed class AlarmIzleyici(NpgsqlDataSource pg, IConfiguration ayar, ILogger<AlarmIzleyici> log, Adres.Adresci? adresci = null) : BackgroundService
 {
+    private const string BildirimSql = """
+        EXEC dbo.sendAlarm @alarm_cihazid = @cihaz, @alarm_komut = @komut, @alarm_subject = @konu, @alarm_body = @govde;
+        DECLARE @sms nvarchar(161) = LEFT(CONCAT(@tarih, ' ', @plaka, ' ', dbo.latinYap(@baslik), ' ', dbo.latinYap(@adres), ' HIZ:', @hiz), 160);
+        EXEC dbo.sendSMSAlarm @alarm_cihazid = @cihaz, @alarm_komut = @komut, @alarm_body = @sms;
+        """;
+
     private static readonly TimeSpan Aralik = TimeSpan.FromSeconds(5), AyarYenileme = TimeSpan.FromMinutes(1);
 
     private readonly string? _mssql = ayar.GetConnectionString("Karmobil");
@@ -21,6 +29,8 @@ public sealed class AlarmIzleyici(NpgsqlDataSource pg, IConfiguration ayar, ILog
     private long _sonId;
 
     public bool Etkin => _mssql is not null;
+    public bool Bildirim { get; } = ayar.GetValue("Gateway:AlarmBildirim", false);
+    public long Bildirilen { get; private set; }
     public int AracSayisi => _ayarlar.Count;
     public long Uretilen { get; private set; }
     public int BekleyenZamanlayici => _motor.BekleyenZamanlayici;
@@ -53,7 +63,11 @@ public sealed class AlarmIzleyici(NpgsqlDataSource pg, IConfiguration ayar, ILog
                     if (_ayarlar.TryGetValue(k.CihazId, out var a)) _motor.Isle(k, a, simdi, alarmlar);
                 }
                 _motor.Tik(simdi, alarmlar);
-                if (alarmlar.Count > 0) await Yaz(alarmlar, ct);
+                if (alarmlar.Count > 0)
+                {
+                    await Yaz(alarmlar, ct);
+                    if (Bildirim) await Bildir(alarmlar, ct);
+                }
                 Uretilen += alarmlar.Count;
                 SonTur = simdi;
             }
@@ -204,6 +218,43 @@ public sealed class AlarmIzleyici(NpgsqlDataSource pg, IConfiguration ayar, ILog
         }
         await batch.ExecuteNonQueryAsync(ct);
         foreach (var a in alarmlar) log.LogInformation("Alarm: {Plaka} {Baslik} {Tarih:u}", _ayarlar.GetValueOrDefault(a.CihazId)?.Plaka, a.Baslik, a.Tarih);
+    }
+
+    /// <summary>Eski checkAlarms'ın gönderimi: kod AH → PH (mailalarm.ALARM), konu "BAŞLIK - PLAKA", gövde HTML.</summary>
+    private async Task Bildir(List<AlarmKaydi> alarmlar, CancellationToken ct)
+    {
+        try
+        {
+            await using var bag = new SqlConnection(_mssql);
+            await bag.OpenAsync(ct);
+            foreach (var a in alarmlar)
+            {
+                var plaka = _ayarlar.GetValueOrDefault(a.CihazId)?.Plaka ?? "";
+                var tarih = a.Tarih.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+                var adres = adresci?.Bul(a.Konum.Enlem, a.Konum.Boylam) ?? "";
+                var govde = $"<br/><strong>ALARM : </strong>{a.Baslik}<br/><strong>TARIH : </strong>{tarih}<br/><strong>PLAKA : </strong>{plaka}" +
+                            $"<br/><strong>IMEI : </strong>{a.CihazId}<br/><strong>KONTAK : </strong>{(a.Konum.Kontak ? "AÇIK" : "KAPALI")}" +
+                            $"<br/><strong>HIZ : </strong>{a.Konum.Hiz}<br/><strong>ADRES : </strong>{adres}";
+                await using var cmd = new SqlCommand(BildirimSql, bag);
+                cmd.Parameters.AddWithValue("@cihaz", a.CihazId);
+                cmd.Parameters.AddWithValue("@komut", a.Kod == "AH" ? "PH" : a.Kod);
+                cmd.Parameters.AddWithValue("@konu", $"{a.Baslik} - {plaka}");
+                cmd.Parameters.AddWithValue("@govde", govde);
+                cmd.Parameters.AddWithValue("@tarih", tarih);
+                cmd.Parameters.AddWithValue("@plaka", plaka);
+                cmd.Parameters.AddWithValue("@baslik", a.Baslik);
+                cmd.Parameters.AddWithValue("@adres", adres);
+                cmd.Parameters.AddWithValue("@hiz", a.Konum.Hiz);
+                await cmd.ExecuteNonQueryAsync(ct);
+                Bildirilen++;
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // Alarm kaydı yazıldı; gönderim hatası turu durdurmaz.
+            SonHata = (DateTime.UtcNow, "Bildirim: " + e.Message);
+            log.LogWarning(e, "Alarm bildirimi gönderilemedi.");
+        }
     }
 
     private static int Tam(object o) => o is DBNull ? 0 : Convert.ToInt32(o);

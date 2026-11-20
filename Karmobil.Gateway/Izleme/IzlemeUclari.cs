@@ -51,6 +51,8 @@ public static class IzlemeUclari
                 {
                     etkin = komut.Etkin,
                     gonderilen = komut.Gonderilen,
+                    uyandirilan = komut.Uyandirilan,
+                    sonUyandir = komut.SonUyandirUtc,
                     bilinmeyen = komut.Bilinmeyen,
                     hata = komut.SonHata is { } kh ? new { zaman = kh.Zaman, mesaj = kh.Mesaj } : null,
                 },
@@ -68,6 +70,8 @@ public static class IzlemeUclari
                     etkin = alarm.Etkin,
                     arac = alarm.AracSayisi,
                     uretilen = alarm.Uretilen,
+                    bildirim = alarm.Bildirim,
+                    bildirilen = alarm.Bildirilen,
                     bekleyen = alarm.BekleyenZamanlayici,
                     sonTur = alarm.SonTur,
                     hata = alarm.SonHata is { } ah ? new { zaman = ah.Zaman, mesaj = ah.Mesaj } : null,
