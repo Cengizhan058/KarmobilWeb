@@ -13,7 +13,7 @@ namespace Karmobil.Api.Endpoints;
 public static class RaporEndpoints
 {
     // Kullanıcının erişebildiği araçlar (userclients + usermobiles), seçilen kimliklerle sınırlı.
-    private const string ErisilenAraclar = """
+    internal const string ErisilenAraclar = """
         SELECT c.ID, c.CIHAZID, c.PLAKA FROM clients c WITH (NOLOCK)
         WHERE c.STATUS = 1 AND c.ID IN (
             SELECT CLIENTID FROM userclients WITH (NOLOCK) WHERE USERID = @kullaniciId

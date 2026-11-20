@@ -30,94 +30,102 @@ public static class GecmisEndpoints
             if (bitis <= baslangic) return Results.BadRequest(new { error = "Bitiş, başlangıçtan sonra olmalı." });
             if ((bitis - baslangic).TotalDays > AzamiGun) return Results.BadRequest(new { error = "Tarih aralığı 1 aydan fazla olamaz." });
 
-            // Yordam aracın kullanıcıya ait olduğunu denetlemiyor; burada denetlenir.
-            var arac = await db.TekSatirAsync(Sql.AracDetay, new Dictionary<string, object?> { ["aracId"] = aracId, ["kullaniciId"] = k.Id }, ct);
-            if (arac is null) return Results.NotFound(new { error = "Araç bulunamadı." });
-            var cihazId = (arac["CIHAZID"] as string ?? "").Trim();
-
-            var p = new Dictionary<string, object?>
-            {
-                ["cihazId"] = cihazId,
-                ["t1"] = baslangic.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                ["t2"] = bitis.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                ["kullaniciId"] = k.Id,
-            };
-
-            var yordam = poi == true ? Sql.GecmisKonumlarPoi : Sql.GecmisKonumlar;
-            // Toplam mesafe: yeni gateway kapsıyorsa PostgreSQL'den (sayaç farkı), değilse dbo.mesafeHesapla.
-            var mesafe = await PgOzet.AralikMesafeAsync(pg, cihazId, baslangic, bitis, ct)
-                ?? await db.TekDegerAsync<object>(Sql.AralikMesafe, p, ct);
-
-            // Yeni gateway'in kapsadığı aralıkta noktalar PostgreSQL'den (doğru GPS saati); eski satırlar adres/sürücü/ısı/kadran için.
-            List<Dictionary<string, object?>>? satirlar = null;
-            if (pg.Baslangic is { } yeniBaslangic && baslangic >= yeniBaslangic && pg.Kullanilabilir)
-            {
-                var pGenis = new Dictionary<string, object?>(p) { ["t2"] = bitis.AddMinutes(5).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) };
-                var eski = await db.SorguAsync(yordam, pGenis, ct);
-                satirlar = (await PgGecmis.OkuAsync(pg, cihazId, baslangic, bitis, eski, ct))?
-                    .OrderBy(s => (DateTime)s["TARIH"]!).ThenBy(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToList();
-            }
-            if (satirlar is null)
-            {
-                // Yordam yalnız TARIH'e göre sıralar; aynı saniyedeki kayıtlar veritabanına giriş sırasıyla (ID) dizilir.
-                satirlar = (await db.SorguAsync(yordam, p, ct))
-                    .OrderBy(s => (DateTime)s["TARIH"]!).ThenBy(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToList();
-                var kayitli = (await db.SorguAsync(Sql.GecmisKayitliIdler, p, ct)).Select(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToHashSet();
-                satirlar = SirayaKoy(satirlar, kayitli);
-            }
-
-            var noktalar = new List<GecmisNoktaDto>(satirlar.Count);
-            var suruculer = new Dictionary<string, string?>();
-            string? surucu = null;
-
-            foreach (var s in satirlar)
-            {
-                var kod = (s["RAPORKODU"] as string ?? "").Trim();
-                if (kod == "VI")
-                {
-                    var kart = (s["SITUATIONS"] as string ?? "").Trim();
-                    if (!suruculer.TryGetValue(kart, out surucu))
-                    {
-                        surucu = Bos(await db.TekDegerAsync<string>(Sql.SurucuBul, new Dictionary<string, object?> { ["kullaniciId"] = k.Id.ToString(), ["kart"] = kart }, ct));
-                        suruculer[kart] = surucu;
-                    }
-                }
-                if (kod == "G1") surucu = null;
-
-                var hiz = Convert.ToInt32(s["HIZ"] ?? 0, CultureInfo.InvariantCulture);
-                if (hiz < 6) hiz = 0;
-
-                noktalar.Add(new GecmisNoktaDto(
-                    Id: Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture),
-                    Zaman: (DateTime)s["TARIH"]!,
-                    Lat: Convert.ToDouble(s["Y"], CultureInfo.InvariantCulture),
-                    Lon: Convert.ToDouble(s["X"], CultureInfo.InvariantCulture),
-                    Hiz: hiz,
-                    Yon: s["YON"] is null ? 0 : Convert.ToDouble(s["YON"], CultureInfo.InvariantCulture),
-                    Kontak: Convert.ToInt32(s["KONTAK"] ?? 0, CultureInfo.InvariantCulture) == 1,
-                    RaporKodu: kod,
-                    Durum: DurumMetni(kod, hiz),
-                    Alarm: Bos(s["alarm"] as string),
-                    Adres: Temizle(Bos(s["konumx"] as string)),
-                    Surucu: surucu,
-                    Isi: s["ISI"] is null ? null : Convert.ToDouble(s["ISI"], CultureInfo.InvariantCulture),
-                    KadranKm: s["kadranm"] is null ? null : Convert.ToDouble(s["kadranm"], CultureInfo.InvariantCulture)));
-            }
-
-            SapmalariIsaretle(noktalar);
-
-            return Results.Ok(new GecmisDto(
-                AracId: aracId,
-                Plaka: (arac["PLAKA"] as string ?? "").Trim(),
-                Baslangic: baslangic,
-                Bitis: bitis,
-                ToplamKm: mesafe is null ? 0 : Math.Round(Convert.ToDouble(mesafe, CultureInfo.InvariantCulture) / 1000, 2),
-                AzamiHiz: noktalar.Count == 0 ? 0 : noktalar.Max(n => n.Hiz),
-                Noktalar: noktalar,
-                Duraklar: Duraklar(noktalar)));
+            var gecmis = await HesaplaAsync(k, aracId, baslangic, bitis, poi == true, db, pg, ct);
+            return gecmis is null ? Results.NotFound(new { error = "Araç bulunamadı." }) : Results.Ok(gecmis);
         })
         .WithTags("Geçmiş")
         .RequireAuthorization();
+    }
+
+    /// <summary>Aracın geçmişi (yeni arayüz ve mobil uygulamanın eski geçmiş adresi ortak). Araç kullanıcının değilse null.</summary>
+    internal static async Task<GecmisDto?> HesaplaAsync(
+        OturumKullanici k, int aracId, DateTime baslangic, DateTime bitis, bool poi, SqlDb db, PgDb pg, CancellationToken ct)
+    {
+        // Yordam aracın kullanıcıya ait olduğunu denetlemiyor; burada denetlenir.
+        var arac = await db.TekSatirAsync(Sql.AracDetay, new Dictionary<string, object?> { ["aracId"] = aracId, ["kullaniciId"] = k.Id }, ct);
+        if (arac is null) return null;
+        var cihazId = (arac["CIHAZID"] as string ?? "").Trim();
+
+        var p = new Dictionary<string, object?>
+        {
+            ["cihazId"] = cihazId,
+            ["t1"] = baslangic.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            ["t2"] = bitis.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            ["kullaniciId"] = k.Id,
+        };
+
+        var yordam = poi ? Sql.GecmisKonumlarPoi : Sql.GecmisKonumlar;
+        // Toplam mesafe: yeni gateway kapsıyorsa PostgreSQL'den (sayaç farkı), değilse dbo.mesafeHesapla.
+        var mesafe = await PgOzet.AralikMesafeAsync(pg, cihazId, baslangic, bitis, ct)
+            ?? await db.TekDegerAsync<object>(Sql.AralikMesafe, p, ct);
+
+        // Yeni gateway'in kapsadığı aralıkta noktalar PostgreSQL'den (doğru GPS saati); eski satırlar adres/sürücü/ısı/kadran için.
+        List<Dictionary<string, object?>>? satirlar = null;
+        if (pg.Baslangic is { } yeniBaslangic && baslangic >= yeniBaslangic && pg.Kullanilabilir)
+        {
+            var pGenis = new Dictionary<string, object?>(p) { ["t2"] = bitis.AddMinutes(5).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) };
+            var eski = await db.SorguAsync(yordam, pGenis, ct);
+            satirlar = (await PgGecmis.OkuAsync(pg, cihazId, baslangic, bitis, eski, ct))?
+                .OrderBy(s => (DateTime)s["TARIH"]!).ThenBy(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToList();
+        }
+        if (satirlar is null)
+        {
+            // Yordam yalnız TARIH'e göre sıralar; aynı saniyedeki kayıtlar veritabanına giriş sırasıyla (ID) dizilir.
+            satirlar = (await db.SorguAsync(yordam, p, ct))
+                .OrderBy(s => (DateTime)s["TARIH"]!).ThenBy(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToList();
+            var kayitli = (await db.SorguAsync(Sql.GecmisKayitliIdler, p, ct)).Select(s => Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture)).ToHashSet();
+            satirlar = SirayaKoy(satirlar, kayitli);
+        }
+
+        var noktalar = new List<GecmisNoktaDto>(satirlar.Count);
+        var suruculer = new Dictionary<string, string?>();
+        string? surucu = null;
+
+        foreach (var s in satirlar)
+        {
+            var kod = (s["RAPORKODU"] as string ?? "").Trim();
+            if (kod == "VI")
+            {
+                var kart = (s["SITUATIONS"] as string ?? "").Trim();
+                if (!suruculer.TryGetValue(kart, out surucu))
+                {
+                    surucu = Bos(await db.TekDegerAsync<string>(Sql.SurucuBul, new Dictionary<string, object?> { ["kullaniciId"] = k.Id.ToString(), ["kart"] = kart }, ct));
+                    suruculer[kart] = surucu;
+                }
+            }
+            if (kod == "G1") surucu = null;
+
+            var hiz = Convert.ToInt32(s["HIZ"] ?? 0, CultureInfo.InvariantCulture);
+            if (hiz < 6) hiz = 0;
+
+            noktalar.Add(new GecmisNoktaDto(
+                Id: Convert.ToInt64(s["ID"], CultureInfo.InvariantCulture),
+                Zaman: (DateTime)s["TARIH"]!,
+                Lat: Convert.ToDouble(s["Y"], CultureInfo.InvariantCulture),
+                Lon: Convert.ToDouble(s["X"], CultureInfo.InvariantCulture),
+                Hiz: hiz,
+                Yon: s["YON"] is null ? 0 : Convert.ToDouble(s["YON"], CultureInfo.InvariantCulture),
+                Kontak: Convert.ToInt32(s["KONTAK"] ?? 0, CultureInfo.InvariantCulture) == 1,
+                RaporKodu: kod,
+                Durum: DurumMetni(kod, hiz),
+                Alarm: Bos(s["alarm"] as string),
+                Adres: Temizle(Bos(s["konumx"] as string)),
+                Surucu: surucu,
+                Isi: s["ISI"] is null ? null : Convert.ToDouble(s["ISI"], CultureInfo.InvariantCulture),
+                KadranKm: s["kadranm"] is null ? null : Convert.ToDouble(s["kadranm"], CultureInfo.InvariantCulture)));
+        }
+
+        SapmalariIsaretle(noktalar);
+
+        return new GecmisDto(
+            AracId: aracId,
+            Plaka: (arac["PLAKA"] as string ?? "").Trim(),
+            Baslangic: baslangic,
+            Bitis: bitis,
+            ToplamKm: mesafe is null ? 0 : Math.Round(Convert.ToDouble(mesafe, CultureInfo.InvariantCulture) / 1000, 2),
+            AzamiHiz: noktalar.Count == 0 ? 0 : noktalar.Max(n => n.Hiz),
+            Noktalar: noktalar,
+            Duraklar: Duraklar(noktalar));
     }
 
     // Eski gateway canlı kayıtlara GPS saatini değil kendi işleme saatini yazar; yoğunlukta dakikalarca geç kalır.

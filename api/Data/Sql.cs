@@ -1,4 +1,4 @@
-namespace Karmobil.Api.Data;
+﻿namespace Karmobil.Api.Data;
 
 /// <summary>
 /// Tüm SQL metinleri. Tablo/kolon adları eski şemadan gelir (bkz. docs/veritabani-semasi.md);
@@ -54,7 +54,7 @@ public static class Sql
                c.SKTARIH AS GPS_TARIH, c.KONTROLTARIH AS SINYAL_TARIH,
                DATEDIFF(hour, c.KONTROLTARIH, GETDATE()) AS SINYAL_YASI_SAAT,
                c.SKKONUM AS ADRES, c.SKRAPORKODU AS RAPOR_KODU, c.SKALARM AS ALARM,
-               c.DVRIPNO, c.MOTOR, c.ICON,
+               c.DVRIPNO, c.MOTOR, c.ICON, c.ISITCHARGING,
                dbo.kadranKm(c.CIHAZID) AS KADRAN_KM, dbo.gunlukMesafe(c.CIHAZID) AS GUNLUK_KM
         FROM clients c WITH (NOLOCK)
         WHERE {KullaniciAraclari}

@@ -150,7 +150,7 @@ public static class AracEndpoints
         });
     }
 
-    private static AracKonumDto AracDto(Dictionary<string, object?> s)
+    internal static AracKonumDto AracDto(Dictionary<string, object?> s)
     {
         var dvr = (s["DVRIPNO"] as string)?.Trim();
         return new AracKonumDto(

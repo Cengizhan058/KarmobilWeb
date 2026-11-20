@@ -1,4 +1,4 @@
-using Karmobil.Api.Auth;
+﻿using Karmobil.Api.Auth;
 using Karmobil.Api.Data;
 using Karmobil.Api.Endpoints;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -30,6 +30,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         // "sub" claim'i uzun ClaimTypes URI'sine eşlenmesin; OturumServisi "sub" ile arıyor.
         options.MapInboundClaims = false;
         options.TokenValidationParameters = authKey.ValidationParameters;
+        // Mobil uygulamanın eski ASP adresleri (/data/*.asp) oturumu başlık yerine çerezde taşır (MobilUyumEndpoints).
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = c =>
+            {
+                if (string.IsNullOrEmpty(c.Token) && c.Request.Path.StartsWithSegments("/data") &&
+                    c.Request.Cookies.TryGetValue(MobilUyumEndpoints.Cerez, out var cerez))
+                    c.Token = cerez;
+                return Task.CompletedTask;
+            },
+        };
     });
 builder.Services.AddAuthorization();
 
@@ -125,6 +136,7 @@ app.MapYonetici();
 app.MapYoneticiKullanici();
 app.MapYoneticiRapor();
 app.MapYoneticiDiger();
+app.MapMobilUyum();
 
 // ---------------------------------------------------------------------------
 // Arayüzün API ile birlikte sunulması (isteğe bağlı)
