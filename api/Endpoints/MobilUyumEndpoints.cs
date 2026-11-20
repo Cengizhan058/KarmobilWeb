@@ -49,6 +49,16 @@ public static class MobilUyumEndpoints
             return Results.Redirect("index.asp");
         });
 
+        // Girişin yönlendirdiği eski ana sayfa. Uygulamanın HTTP istemcisi yönlendirmeyi izleyip 200 bekliyor;
+        // tarayıcıyla gelen eski yer imleri de yeni arayüzü görsün.
+        grup.MapGet("/index.asp", (IWebHostEnvironment ortam) =>
+        {
+            var arayuz = Path.Combine(ortam.ContentRootPath, "wwwroot", "index.html");
+            return File.Exists(arayuz)
+                ? Results.File(arayuz, "text/html; charset=utf-8")
+                : Results.Content("<html><body>Karmobil</body></html>", "text/html; charset=utf-8");
+        });
+
         // Haritadaki araçlar (eski _jsondata.asp): JSON dizi; oturum yoksa {"prc":403}.
         grup.MapGet("/data/_jsondata.asp", async (string? clients, string? groups, HttpContext http, OturumServisi oturum, SqlDb db, PgDb pg, CancellationToken ct) =>
         {
