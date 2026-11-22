@@ -22,7 +22,8 @@ public static class MobilUyumEndpoints
     public const string Cerez = "KARMOBILOTURUM";
 
     private static readonly JsonSerializerOptions Json = new();
-    private const string TarihNokta = "dd.MM.yyyy HH:mm:ss";
+    // Eski convert(varchar, ..., 103) + 108: GG/AA/YYYY SS:dd:ss (uygulama "/" ile ayrıştırıyor).
+    private const string TarihNokta = "dd/MM/yyyy HH:mm:ss";
 
     public static void MapMobilUyum(this IEndpointRouteBuilder app)
     {
@@ -124,9 +125,26 @@ public static class MobilUyumEndpoints
                 && !string.IsNullOrEmpty(clients) && await AracBul(k, clients.Trim(), db, ct) is { } arac
                 && await GecmisEndpoints.HesaplaAsync(k, arac.Id, bas, bit, false, db, pg, ct) is { } gecmis)
             {
-                foreach (var n in gecmis.Noktalar.Where(n => !n.Sapma))
+                var noktalar = gecmis.Noktalar.Where(n => !n.Sapma).ToList();
+                foreach (var n in noktalar)
                     sb.Append(CultureInfo.InvariantCulture,
                         $"reportPoints.push([{n.Lat.ToString(CultureInfo.InvariantCulture)},{n.Lon.ToString(CultureInfo.InvariantCulture)},'{n.Zaman.ToString(TarihNokta, CultureInfo.InvariantCulture)}',{n.Hiz},'{n.RaporKodu.Replace("'", "")}']);\n");
+                sb.Append("</script>\n<table>\n");
+                // Uygulamanın tablo görünümü: tarih, plaka, sürücü, konum, kontak, hız, durum, rapor kodu, kadran km, koordinat.
+                foreach (var n in noktalar)
+                {
+                    sb.Append(CultureInfo.InvariantCulture, $"<tr id='rid_{n.Id}'>");
+                    foreach (var h in new[]
+                             {
+                                 n.Zaman.ToString(TarihNokta, CultureInfo.InvariantCulture), gecmis.Plaka, n.Surucu, n.Adres, n.Kontak ? "AÇIK" : "KAPALI",
+                                 n.Hiz.ToString(CultureInfo.InvariantCulture), n.Durum, n.RaporKodu, n.KadranKm?.ToString("0", CultureInfo.InvariantCulture),
+                                 RaporYardimci.Koordinat(n.Lat, n.Lon),
+                             })
+                        sb.Append("<td>").Append(SecurityElement.Escape(h ?? "")).Append("</td>");
+                    sb.Append("</tr>\n");
+                }
+                sb.Append("</table>");
+                return Results.Content(sb.ToString(), "text/html; charset=utf-8");
             }
             sb.Append("</script>");
             return Results.Content(sb.ToString(), "text/html; charset=utf-8");
@@ -144,10 +162,10 @@ public static class MobilUyumEndpoints
 
             var rid = 0;
             long toplam = 0;
-            // Eski: tarihler gün başına çevrilir, yordam bitişi hariç tutar (dün → bugün = dünün tamamı).
-            var bas = Tarih(tarih1)?.Date ?? DateTime.Today;
-            var bit = Tarih(tarih2)?.Date ?? DateTime.Today;
-            if (k is not null && bit >= bas && (bit - bas).TotalDays <= 31)
+            // Eski tarihFormati(..., 1) saati korur; yalnız tarih gelirse gün başı (yordam bitişi hariç tutar).
+            var bas = Tarih(tarih1) ?? DateTime.Today;
+            var bit = Tarih(tarih2) ?? DateTime.Today;
+            if (k is not null && bit > bas && (bit - bas).TotalDays <= 31)
             {
                 var istek = await RaporIstegiAsync(k, clients, db, pg, bas, bit, null, ct);
                 foreach (var arac in await RaporAracKunyesi.GetirAsync(istek, db, ct))
