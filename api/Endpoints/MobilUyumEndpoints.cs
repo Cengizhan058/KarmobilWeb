@@ -203,9 +203,22 @@ public static class MobilUyumEndpoints
                 var istek = await RaporIstegiAsync(k, clients, db, pg, bas, bit, string.IsNullOrEmpty(alarms) ? "all" : alarms, ct);
                 if (istek.Araclar.Count > 0)
                 {
-                    var sonuc = await new AlarmRaporu().CalistirAsync(istek, db, ct);
+                    // Uygulamanın varsayılanı tüm araçlar + tüm türler; rapor bu birleşimi reddettiği için araç araç çalıştırılır.
+                    var rapor = new AlarmRaporu();
+                    var satirlar = new List<Dictionary<string, object?>>();
+                    var tumTurler = (istek.Deger("alarms") ?? "all").Equals("all", StringComparison.OrdinalIgnoreCase);
+                    foreach (var parca in tumTurler && istek.Araclar.Count > 1 ? istek.Araclar.Select(a => new[] { a }) : [istek.Araclar.ToArray()])
+                    {
+                        var tekil = new RaporIstegi
+                        {
+                            Kullanici = istek.Kullanici, Araclar = parca, TumAraclar = false, Baslangic = bas, Bitis = bit, Ekstra = istek.Ekstra, Pg = pg,
+                        };
+                        satirlar.AddRange((await rapor.CalistirAsync(tekil, db, ct)).Satirlar);
+                    }
+                    if (tumTurler && istek.Araclar.Count > 1)
+                        satirlar = satirlar.OrderByDescending(s => s["tarih"] as DateTime? ?? DateTime.MinValue).ToList();
                     var rid = 0;
-                    foreach (var s in sonuc.Satirlar)
+                    foreach (var s in satirlar)
                     {
                         var isi = s["isi"] is double d ? $"{d.ToString(CultureInfo.InvariantCulture)}°" : "";
                         Satir(sb, ++rid, (s["tarih"] as DateTime?)?.ToString("dd-MM-yyyy HH:mm:ss", CultureInfo.InvariantCulture),
