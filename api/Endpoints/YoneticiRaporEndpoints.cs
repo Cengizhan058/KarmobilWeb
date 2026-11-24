@@ -94,8 +94,8 @@ public static class YoneticiRaporEndpoints
             SELECT f.FIRMAKODU AS firmaKodu, f.UNVAN AS unvan, f.SEHIR AS sehir, f.VERGINO AS vergiNo, f.BID AS bayi, f.BORC AS borc,
                    (SELECT COUNT(DISTINCT c.ID) FROM users u JOIN userclients uc ON uc.USERID = u.ID
                     JOIN clients c ON c.ID = uc.CLIENTID AND c.STATUS = 1
-                    WHERE u.FIRMAKODU = f.FIRMAKODU AND u.GROUPID = 0) AS aracSayisi,
-                   (SELECT MAX(NULLIF(u.ACTIONDATE, '1980-01-01')) FROM users u WHERE u.FIRMAKODU = f.FIRMAKODU AND u.GROUPID = 0) AS sonGiris
+                    WHERE lower(u.FIRMAKODU) = lower(f.FIRMAKODU) AND u.GROUPID = 0) AS aracSayisi,
+                   (SELECT MAX(NULLIF(u.ACTIONDATE, '1980-01-01')) FROM users u WHERE lower(u.FIRMAKODU) = lower(f.FIRMAKODU) AND u.GROUPID = 0) AS sonGiris
             FROM firmalar f WHERE f.STATUS = 1
             ORDER BY aracSayisi DESC, f.FIRMAKODU
             """),

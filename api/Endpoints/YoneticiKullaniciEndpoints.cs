@@ -48,7 +48,8 @@ public static class YoneticiKullaniciEndpoints
     private const string KullaniciAraclari = "SELECT CLIENTID FROM userclients WHERE USERID = @id";
     // Kullanıcı adı büyük/küçük harf duyarsız benzersiz (eski MSSQL harmanlaması; giriş de öyle eşleşir).
     private const string AdVarMi = "SELECT COUNT(*) FROM users WHERE lower(USERNAME) = lower(@ad) AND ID <> COALESCE(@id::int, 0)";
-    private const string FirmaVarMi = "SELECT COUNT(*) FROM firmalar WHERE FIRMAKODU = @firma";
+    // Firma kodu eşleşmeleri büyük/küçük harf duyarsız: eski MSSQL harmanlaması (Turkish_CI_AS) öyleydi, kayıtlarda karışık yazım var.
+    private const string FirmaVarMi = "SELECT COUNT(*) FROM firmalar WHERE lower(FIRMAKODU) = lower(@firma)";
 
     private const string LogSql = "INSERT INTO logs (USERID, ACTION, DATE, IPNO) VALUES (@kullaniciId, @log, GETDATE(), @ip);";
 
@@ -94,7 +95,7 @@ public static class YoneticiKullaniciEndpoints
     // ---- Firmalar ----
     private const string FirmaListesi = """
         SELECT f.ID, f.FIRMAKODU, f.UNVAN, f.SEHIR, f.STATUS,
-               (SELECT COUNT(*) FROM users u WHERE u.FIRMAKODU = f.FIRMAKODU) AS KULLANICI
+               (SELECT COUNT(*) FROM users u WHERE lower(u.FIRMAKODU) = lower(f.FIRMAKODU)) AS KULLANICI
         FROM firmalar f ORDER BY f.FIRMAKODU
         """;
 
@@ -103,7 +104,7 @@ public static class YoneticiKullaniciEndpoints
         FROM firmalar WHERE ID = @id
         """;
 
-    private const string FirmaKullanicilari = "SELECT ID, USERNAME, YACT FROM users WHERE FIRMAKODU = @firma ORDER BY USERNAME";
+    private const string FirmaKullanicilari = "SELECT ID, USERNAME, YACT FROM users WHERE lower(FIRMAKODU) = lower(@firma) ORDER BY USERNAME";
 
     private const string FirmaEkle = """
         INSERT INTO firmalar (FIRMAKODU, UNVAN, ADRES, SEHIR, TEL, FAX, YETKILI, VERGINO, EMAIL, WEBADRES, ACIKLAMA, STATUS, BID, YUID, BORC)
@@ -118,9 +119,9 @@ public static class YoneticiKullaniciEndpoints
                BID = CASE WHEN @baYetki = 1 THEN @bayi ELSE BID END
         WHERE ID = @id
         """;
-    private const string FirmaKullanicilariniYaz = "UPDATE users SET YACT = @aktif WHERE FIRMAKODU = @kod AND USERLEVEL <> 'a'";
+    private const string FirmaKullanicilariniYaz = "UPDATE users SET YACT = @aktif WHERE lower(FIRMAKODU) = lower(@kod) AND USERLEVEL <> 'a'";
 
-    private const string FirmaKullaniciVar = "SELECT 1 FROM users WHERE FIRMAKODU = @kod LIMIT 1";
+    private const string FirmaKullaniciVar = "SELECT 1 FROM users WHERE lower(FIRMAKODU) = lower(@kod) LIMIT 1";
     private const string FirmaSil = "DELETE FROM firmalar WHERE ID = @id";
 
     private static readonly Regex AdBicimi = new(@"^\S{3,150}$", RegexOptions.Compiled);
