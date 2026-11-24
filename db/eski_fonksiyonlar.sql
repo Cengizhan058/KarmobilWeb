@@ -41,7 +41,7 @@ DECLARE
 BEGIN
   IF x IS NULL THEN RETURN NULL; END IF;
   WHILE n <> trunc(n) AND k < 1100 LOOP n := n * 2; k := k + 1; END LOOP;
-  RETURN (sign(x) * round(n::numeric / power(2::numeric, k), basamak))::float8;
+  RETURN (sign(x) * round(n::bigint::numeric / power(2::numeric, k), basamak))::float8;
 END $$;
 
 -- ---------------------------------------------------------------------------
