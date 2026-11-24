@@ -63,7 +63,7 @@ public static partial class AyarEndpoints
     private static readonly string RuhsatOku =
         $"SELECT c.PLAKA, {string.Join(", ", RuhsatAlanlari.Select(a => "c." + a.Kolon))} FROM clients c WHERE {SahipKosulu}";
     private static readonly string RuhsatYaz =
-        $"UPDATE c SET {string.Join(", ", RuhsatAlanlari.Select(a => $"{a.Kolon} = @{a.Kolon}"))} FROM clients c WHERE {SahipKosulu}";
+        $"UPDATE clients c SET {string.Join(", ", RuhsatAlanlari.Select(a => $"{a.Kolon} = @{a.Kolon}"))} WHERE {SahipKosulu}";
 
     // Mesai: gün 1-7 (Pazartesi-Pazar), başlangıç/bitiş "SS:dd" ya da "-" (mesai yok).
     private static readonly string[] MesaiKolonlari = Enumerable.Range(1, 7).SelectMany(g => new[] { $"M{g}_1", $"M{g}_2" }).ToArray();
