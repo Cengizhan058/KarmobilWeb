@@ -14,7 +14,8 @@ public sealed class Adresci(IOptions<GatewayAyarlari> ayar, ILogger<Adresci> log
     private AdresHaritasi? _harita;
 
     public bool Hazir => _harita is not null;
-    public string Dosya { get; } = Path.GetFullPath(ayar.Value.AdresHaritasi, AppContext.BaseDirectory);
+    // Eski ayarlarda Windows ayracı (Map\default.map) olabilir; Linux'ta da çalışsın.
+    public string Dosya { get; } = Path.GetFullPath(ayar.Value.AdresHaritasi.Replace('\\', '/'), AppContext.BaseDirectory);
     public string? Hata { get; private set; }
     public int KayitSayisi => _harita?.KayitSayisi ?? 0;
 
