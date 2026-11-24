@@ -57,68 +57,49 @@ public static class YoneticiEndpoints
         SELECT ID, USERNAME, FIRMAKODU, GROUPID, YACT FROM users WHERE USERLEVEL <> 'a' ORDER BY FIRMAKODU, USERNAME
         """;
 
-    // Ortak denetim: @sonuc -1 CIHAZID başka araçta, -2 IMEI başka araçta (değiştirilmediyse mevcut çift kayda dokunulmaz).
-    private const string CakismaDenetimi = """
-        IF @cihazId IS NOT NULL AND EXISTS (SELECT 1 FROM clients WHERE CIHAZID = @cihazId AND ID <> COALESCE(@id, 0))
-            BEGIN ROLLBACK; SELECT -1; RETURN; END
-        IF @imei NOT IN ('', '-') AND EXISTS (SELECT 1 FROM clients WHERE IMEINO = @imei AND ID <> COALESCE(@id, 0))
-           AND NOT EXISTS (SELECT 1 FROM clients WHERE ID = @id AND IMEINO = @imei)
-            BEGIN ROLLBACK; SELECT -2; RETURN; END
+    // Ortak denetim (AracYazAsync): CIHAZID başka araçta (-1), IMEI başka araçta (-2; değiştirilmediyse mevcut çift kayda dokunulmaz).
+    private const string CihazCakisma = "SELECT 1 FROM clients WHERE CIHAZID = @cihazId::text AND ID <> COALESCE(@id::int, 0) LIMIT 1";
+    private const string ImeiCakisma = """
+        SELECT 1 FROM clients WHERE @imei::text NOT IN ('', '-') AND IMEINO = @imei::text AND ID <> COALESCE(@id::int, 0)
+          AND NOT EXISTS (SELECT 1 FROM clients WHERE ID = @id::int AND IMEINO = @imei::text)
+        LIMIT 1
         """;
 
     // Motor blokaj donanımı (eski "Araçtaki sensörler" listesindeki MB): MOTOR 2 = donanım yok, 0/1 = açık/kilitli.
-    private const string MotorSql = """
+    private const string MotorVar = """
         DELETE FROM cihazsensor WHERE CIHAZID = @cihazNo AND KOMUT = 'MB';
-        IF @mb = 1
-        BEGIN
-            INSERT INTO cihazsensor (KOMUT, CIHAZID) VALUES ('MB', @cihazNo);
-            UPDATE clients SET MOTOR = 0 WHERE ID = @hedef AND MOTOR = 2;
-        END
-        ELSE UPDATE clients SET MOTOR = 2 WHERE ID = @hedef;
+        INSERT INTO cihazsensor (KOMUT, CIHAZID) VALUES ('MB', @cihazNo);
+        UPDATE clients SET MOTOR = 0 WHERE ID = @hedef AND MOTOR = 2;
+        """;
+    private const string MotorYok = """
+        DELETE FROM cihazsensor WHERE CIHAZID = @cihazNo AND KOMUT = 'MB';
+        UPDATE clients SET MOTOR = 2 WHERE ID = @hedef;
         """;
 
     // "Abonelik bilgilerini tüm araçlara uygula": seçilen kullanıcının tüm araçlarına aynı hizmet tarihleri (eski srvcheck).
     // Eskide güncellemede abone durumu ve açıklama da aktarılıyordu, yeni kayıtta yalnız tarihler; aynı tutuldu.
     private const string AbonelikUygulaSql = """
-        IF @uygula IS NOT NULL
-            UPDATE clients SET SERVER1 = @srv1, SERVER2 = @srv2,
-                   STATUS = CASE WHEN @yeni = 1 THEN STATUS ELSE @status END,
-                   DURUMACIKLAMA = CASE WHEN @yeni = 1 THEN DURUMACIKLAMA ELSE @durumAciklama END
-            WHERE ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @uygula);
+        UPDATE clients SET SERVER1 = @srv1, SERVER2 = @srv2,
+               STATUS = CASE WHEN @yeni = 1 THEN STATUS ELSE @status END,
+               DURUMACIKLAMA = CASE WHEN @yeni = 1 THEN DURUMACIKLAMA ELSE @durumAciklama END
+        WHERE @uygula::int IS NOT NULL AND ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @uygula::int)
         """;
 
     private const string LogSql = "INSERT INTO logs (USERID, ACTION, DATE, IPNO) VALUES (@kullaniciId, @log, GETDATE(), @ip);";
 
-    private const string AracEkle = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @hedef int, @cihazNo nvarchar(128) = @cihazId, @yeni int = 1;
-        {CakismaDenetimi}
+    private const string AracEkle = """
         INSERT INTO clients (CIHAZID, GSM, IMEINO, DVRIPNO, PLAKA, ARACSAHIBI, ARACCINSI, ARACMARKASI, ARACTIPI, SOFOR, EHLIYETNO, ICON,
                              MTARIH1, MTARIH2, STARIH1, STARIH2, KTARIH1, KTARIH2, ETARIH1, ETARIH2,
                              STATUS, SERVER1, SERVER2, DURUMACIKLAMA, PTS, FMS, MOTOR)
         VALUES (@cihazId, @gsm, @imei, @dvr, @plaka, @aracSahibi, @aracCinsi, @aracMarkasi, @aracTipi, @surucu, @aciklama, @ikon,
-                COALESCE(@m1, '2020-01-01'), COALESCE(@m2, '2020-01-01'), COALESCE(@s1, '2020-01-01'), COALESCE(@s2, '2020-01-01'),
-                COALESCE(@k1, '2020-01-01'), COALESCE(@k2, '2020-01-01'), COALESCE(@e1, '2020-01-01'), COALESCE(@e2, '2020-01-01'),
-                @status, @srv1, @srv2, @durumAciklama, @pts, @fms, 2);
-        SET @hedef = SCOPE_IDENTITY();
-        {MotorSql}
-        /*KULLANICI*/
-        {AbonelikUygulaSql}
-        SET @log = @log + CAST(@hedef AS varchar(12));
-        {LogSql}
-        COMMIT;
-        SELECT @hedef;
+                COALESCE(@m1::timestamp, '2020-01-01'), COALESCE(@m2::timestamp, '2020-01-01'), COALESCE(@s1::timestamp, '2020-01-01'), COALESCE(@s2::timestamp, '2020-01-01'),
+                COALESCE(@k1::timestamp, '2020-01-01'), COALESCE(@k2::timestamp, '2020-01-01'), COALESCE(@e1::timestamp, '2020-01-01'), COALESCE(@e2::timestamp, '2020-01-01'),
+                @status, @srv1, @srv2, @durumAciklama, @pts, @fms, 2)
+        RETURNING ID
         """;
 
     // Yetkisi olmayan alanlar (@ca abonelik, @pro PTS/FMS) mevcut değerini korur. Boş bırakılan metin önceden "-" ise öyle kalır.
-    private const string AracGuncelle = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @hedef int = @id, @yeni int = 0, @cihazId nvarchar(128) = NULL;
-        DECLARE @cihazNo nvarchar(128) = (SELECT CIHAZID FROM clients WHERE ID = @id);
-        IF @cihazNo IS NULL BEGIN ROLLBACK; SELECT 0; RETURN; END
-        {CakismaDenetimi}
+    private const string AracGuncelle = """
         UPDATE clients SET
             GSM = @gsm, IMEINO = @imei, DVRIPNO = @dvr, PLAKA = @plaka, ICON = @ikon,
             ARACSAHIBI = CASE WHEN @aracSahibi = '' AND ARACSAHIBI = '-' THEN '-' ELSE @aracSahibi END,
@@ -135,25 +116,12 @@ public static class YoneticiEndpoints
             DURUMACIKLAMA = CASE WHEN @ca = 1 THEN @durumAciklama ELSE DURUMACIKLAMA END,
             PTS = CASE WHEN @pro = 1 THEN @pts ELSE PTS END,
             FMS = CASE WHEN @pro = 1 THEN @fms ELSE FMS END
-        WHERE ID = @id;
-        {MotorSql}
-        /*KULLANICI*/
-        {AbonelikUygulaSql}
-        {LogSql}
-        COMMIT;
-        SELECT 1;
+        WHERE ID = @id
         """;
 
-    // Bağlı kayıtları (userclients, groupmembers, mailalarm, smsalarm, uyarilar) clients_del tetikleyicisi siler. Konum geçmişi kalır (eskisi gibi).
-    private const string AracSil = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DELETE FROM clients WHERE ID = @id;
-        IF @@ROWCOUNT = 0 BEGIN ROLLBACK; SELECT 0; RETURN; END
-        {LogSql}
-        COMMIT;
-        SELECT 1;
-        """;
+    // Bağlı kayıtları (userclients, groupmembers, mailalarm, smsalarm, uyarilar) clients_del tetikleyicisi siler
+    // (db/eski_tetikleyici.sql). Konum geçmişi kalır (eskisi gibi).
+    private const string AracSil = "DELETE FROM clients WHERE ID = @id";
 
     // Atama: yalnız yönetici olmayan hesaplar. {0} kullanıcı parametreleri.
     private const string KullaniciAtaSql = """
@@ -165,40 +133,30 @@ public static class YoneticiEndpoints
     // atamaları hedef kayda (genelde stoktaki yeni cihaz) kopyalanır; CIHAZID'lere ve cihaza bağlı ayarlara (alarm, komut) dokunulmaz.
     // Eskiden farklı: hedef araç kaynağın gruplarına da eklenir; istenirse kaynak kayıt stoğa alınır (kullanıcı ve grup bağları kaldırılır),
     // böylece kullanıcılar aynı plakayı iki kez görmez. SIM kart da taşındıysa GSM kopyalanır.
-    private const string AracTasi = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        IF @id = @hedef OR NOT EXISTS (SELECT 1 FROM clients WHERE ID = @id) OR NOT EXISTS (SELECT 1 FROM clients WHERE ID = @hedef)
-            BEGIN ROLLBACK; SELECT 0; RETURN; END
-        UPDATE h SET PLAKA = k.PLAKA, ARACSAHIBI = k.ARACSAHIBI, ARACCINSI = k.ARACCINSI, ARACMARKASI = k.ARACMARKASI, ARACTIPI = k.ARACTIPI,
+    private const string TasiAraclarVar = """
+        SELECT CASE WHEN @id <> @hedef AND EXISTS (SELECT 1 FROM clients WHERE ID = @id) AND EXISTS (SELECT 1 FROM clients WHERE ID = @hedef)
+                    THEN 1 ELSE 0 END
+        """;
+    private const string AracTasi = """
+        UPDATE clients h SET PLAKA = k.PLAKA, ARACSAHIBI = k.ARACSAHIBI, ARACCINSI = k.ARACCINSI, ARACMARKASI = k.ARACMARKASI, ARACTIPI = k.ARACTIPI,
                SOFOR = k.SOFOR, EHLIYETNO = k.EHLIYETNO, ICON = k.ICON, DVRIPNO = k.DVRIPNO,
                MTARIH1 = k.MTARIH1, MTARIH2 = k.MTARIH2, STARIH1 = k.STARIH1, STARIH2 = k.STARIH2,
                KTARIH1 = k.KTARIH1, KTARIH2 = k.KTARIH2, ETARIH1 = k.ETARIH1, ETARIH2 = k.ETARIH2,
                STATUS = k.STATUS, SERVER1 = k.SERVER1, SERVER2 = k.SERVER2, DURUMACIKLAMA = k.DURUMACIKLAMA, PTS = k.PTS, FMS = k.FMS,
                GSM = CASE WHEN @gsm = 1 THEN k.GSM ELSE h.GSM END
-        FROM clients h JOIN clients k ON k.ID = @id WHERE h.ID = @hedef;
+        FROM clients k WHERE k.ID = @id AND h.ID = @hedef;
         DELETE FROM userclients WHERE CLIENTID = @hedef;
         INSERT INTO userclients (USERID, CLIENTID) SELECT USERID, @hedef FROM userclients WHERE CLIENTID = @id;
         INSERT INTO groupmembers (GROUPID, CLIENTID) SELECT g.GROUPID, @hedef FROM groupmembers g
             WHERE g.CLIENTID = @id AND NOT EXISTS (SELECT 1 FROM groupmembers x WHERE x.GROUPID = g.GROUPID AND x.CLIENTID = @hedef);
-        IF @stok = 1
-        BEGIN
-            DELETE FROM userclients WHERE CLIENTID = @id;
-            DELETE FROM groupmembers WHERE CLIENTID = @id;
-        END
-        {LogSql}
-        COMMIT;
-        SELECT 1;
+        """;
+    private const string KaynagiStogaAl = """
+        DELETE FROM userclients WHERE CLIENTID = @id;
+        DELETE FROM groupmembers WHERE CLIENTID = @id;
         """;
 
     // Toplu abonelik işlemleri (eski admins/abonelik_islemleri.asp, yetki CA). {0} araç parametreleri.
-    private const string TopluAbonelik = $"""
-        UPDATE clients SET STATUS = @abone, SERVER1 = @srv1, SERVER2 = @srv2 WHERE ID IN (/*ARACLAR*/);
-        DECLARE @adet int = @@ROWCOUNT;
-        SET @log = @log + CAST(@adet AS varchar(12)) + ' arac';
-        {LogSql}
-        SELECT @adet;
-        """;
+    private const string TopluAbonelik = "UPDATE clients SET STATUS = @abone, SERVER1 = @srv1, SERVER2 = @srv2 WHERE ID IN (/*ARACLAR*/)";
 
     public sealed record TasimaIstegi(int HedefId, bool Gsm, bool EskiyiStogaAl);
     public sealed record TopluAbonelikIstegi(int[]? Araclar, bool Abone, string? Aktivasyon, string? HizmetBitis);
@@ -291,7 +249,7 @@ public static class YoneticiEndpoints
             if (hata is not null) return hata;
             p["cihazId"] = cihazId;
             p["log"] = $"{k.KullaniciAdi} --> /yonetici/araclar ekle ";
-            var sonuc = await db.TekDegerAsync<int>(AracEkle.Replace("/*KULLANICI*/", KullaniciSql(k, p, istek.Kullanicilar, yeni: true)), p, ct);
+            var sonuc = await AracYazAsync(db, p, KullaniciSql(k, p, istek.Kullanicilar, yeni: true), yeni: true, ct);
             return Sonuc(sonuc, "Yeni araç kaydedildi.", sonuc);
         }));
 
@@ -300,14 +258,14 @@ public static class YoneticiEndpoints
             var (p, hata) = Hazirla(k, h, istek, id);
             if (hata is not null) return hata;
             p["log"] = $"{k.KullaniciAdi} --> /yonetici/araclar/{id} guncelle";
-            var sonuc = await db.TekDegerAsync<int>(AracGuncelle.Replace("/*KULLANICI*/", KullaniciSql(k, p, istek.Kullanicilar, yeni: false)), p, ct);
+            var sonuc = await AracYazAsync(db, p, KullaniciSql(k, p, istek.Kullanicilar, yeni: false), yeni: false, ct);
             return Sonuc(sonuc, "Araç bilgileri güncellendi.", null);
         }));
 
         g.MapDelete("/araclar/{id:int}", (int id, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => Yetkili(h, o, ct, "CS", async k =>
         {
             var p = new Dictionary<string, object?> { ["id"] = id, ["kullaniciId"] = k.Id, ["ip"] = Ip(h), ["log"] = $"{k.KullaniciAdi} --> /yonetici/araclar/{id} sil" };
-            return await db.TekDegerAsync<int>(AracSil, p, ct) == 1
+            return await LogluAsync(db, AracSil, p, ct) == 1
                 ? Results.Ok(new { mesaj = "Araç kaydı silindi." }) : Results.NotFound(new { error = "Araç bulunamadı." });
         }));
 
@@ -318,7 +276,15 @@ public static class YoneticiEndpoints
                 ["id"] = id, ["hedef"] = istek.HedefId, ["gsm"] = istek.Gsm ? 1 : 0, ["stok"] = istek.EskiyiStogaAl ? 1 : 0,
                 ["kullaniciId"] = k.Id, ["ip"] = Ip(h), ["log"] = $"{k.KullaniciAdi} --> /yonetici/araclar/{id} tasi {istek.HedefId}",
             };
-            return await db.TekDegerAsync<int>(AracTasi, p, ct) == 1
+            var tasindi = await db.IslemAsync(async t =>
+            {
+                if (await t.TekDegerAsync<int>(TasiAraclarVar, p) != 1) return 0;
+                await t.CalistirAsync(AracTasi, p);
+                if (istek.EskiyiStogaAl) await t.CalistirAsync(KaynagiStogaAl, p);
+                await t.CalistirAsync(LogSql, p);
+                return 1;
+            }, ct);
+            return tasindi == 1
                 ? Results.Ok(new { id = istek.HedefId, mesaj = "Araç bilgileri ve kullanıcı atamaları hedef kayda taşındı." })
                 : Hata("Kaynak ve hedef farklı, kayıtlı iki araç olmalı.");
         }));
@@ -335,7 +301,13 @@ public static class YoneticiEndpoints
                 ["kullaniciId"] = k.Id, ["ip"] = Ip(h), ["log"] = $"{k.KullaniciAdi} --> /yonetici/abonelik ",
             };
             for (var i = 0; i < liste.Length; i++) p["c" + i] = liste[i];
-            var adet = await db.TekDegerAsync<int>(TopluAbonelik.Replace("/*ARACLAR*/", string.Join(",", liste.Select((_, i) => "@c" + i))), p, ct);
+            var adet = await db.IslemAsync(async t =>
+            {
+                var n = await t.CalistirAsync(TopluAbonelik.Replace("/*ARACLAR*/", string.Join(",", liste.Select((_, i) => "@c" + i))), p);
+                p["log"] = $"{p["log"]}{n} arac";
+                await t.CalistirAsync(LogSql, p);
+                return n;
+            }, ct);
             return Results.Ok(new { mesaj = $"{adet} aracın abonelik bilgileri güncellendi." });
         }));
 
@@ -389,6 +361,47 @@ public static class YoneticiEndpoints
         foreach (var (ad, deger) in tarihler) p[ad] = Tarih(deger);
         return (p, null);
     }
+
+    /// <summary>
+    /// Araç ekleme / güncelleme tek işlemde: çakışma denetimi (-1 CIHAZID, -2 IMEI), kayıt, motor blokaj donanımı, kullanıcı ataması,
+    /// "aboneliği tüm araçlara uygula" ve işlem günlüğü. Eklemede yeni kimlik, güncellemede 1, araç yoksa 0 döner.
+    /// </summary>
+    private static Task<int> AracYazAsync(SqlDb db, Dictionary<string, object?> p, string kullaniciSql, bool yeni, CancellationToken ct) =>
+        db.IslemAsync(async t =>
+        {
+            p["yeni"] = yeni ? 1 : 0;
+            if (yeni) p["cihazNo"] = p["cihazId"];
+            else
+            {
+                if (await t.TekDegerAsync<string>("SELECT CIHAZID FROM clients WHERE ID = @id", p) is not { } cihazNo) return 0;
+                p["cihazNo"] = cihazNo;
+                p["cihazId"] = null;
+            }
+            if (p["cihazId"] is not null && await t.TekDegerAsync<int?>(CihazCakisma, p) is not null) { t.GeriAl(); return -1; }
+            if (await t.TekDegerAsync<int?>(ImeiCakisma, p) is not null) { t.GeriAl(); return -2; }
+
+            if (yeni) p["hedef"] = await t.TekDegerAsync<int>(AracEkle, p);
+            else
+            {
+                await t.CalistirAsync(AracGuncelle, p);
+                p["hedef"] = p["id"];
+            }
+            await t.CalistirAsync(Convert.ToInt32(p["mb"], CultureInfo.InvariantCulture) == 1 ? MotorVar : MotorYok, p);
+            if (kullaniciSql.Length > 0) await t.CalistirAsync(kullaniciSql, p);
+            await t.CalistirAsync(AbonelikUygulaSql, p);
+            if (yeni) p["log"] = $"{p["log"]}{p["hedef"]}";
+            await t.CalistirAsync(LogSql, p);
+            return yeni ? Convert.ToInt32(p["hedef"], CultureInfo.InvariantCulture) : 1;
+        }, ct);
+
+    /// <summary>Tek satırlık yazma + işlem günlüğü (eski "IF @@ROWCOUNT = 1 BEGIN log; SELECT 1 END ELSE SELECT 0").</summary>
+    internal static Task<int> LogluAsync(SqlDb db, string sql, Dictionary<string, object?> p, CancellationToken ct) =>
+        db.IslemAsync(async t =>
+        {
+            if (await t.CalistirAsync(sql, p) != 1) { t.GeriAl(); return 0; }
+            await t.CalistirAsync(LogSql, p);
+            return 1;
+        }, ct);
 
     /// <summary>Kullanıcı atama SQL'i: yalnız CK yetkisiyle; yetki yoksa mevcut atamalar korunur (yeni kayıtta atama yapılmaz).</summary>
     private static string KullaniciSql(OturumKullanici k, Dictionary<string, object?> p, int[]? kullanicilar, bool yeni)
