@@ -13,15 +13,15 @@ public static class PgOzet
 {
     private const string EskiMesafe = """
         SELECT TARIH, MINM, MAXM, MESAI, MAXHIZ, HIZIHLALSAY, ILKKONTAKAC, SONKONTAKKAPAT
-        FROM mesafe WITH (NOLOCK)
+        FROM mesafe
         WHERE CIHAZID = @cihazId AND TARIH BETWEEN @t1 AND @t2
         """;
 
-    private const string EskiAktivite = "EXEC reportActivity @cihazId, @t1, @t2";
+    private const string EskiAktivite = EskiRaporSql.Aktivite;
 
     private const string MesaiSaatleri = """
-        SELECT TOP 1 M1_1, M1_2, M2_1, M2_2, M3_1, M3_2, M4_1, M4_2, M5_1, M5_2, M6_1, M6_2, M7_1, M7_2
-        FROM clients WITH (NOLOCK) WHERE CIHAZID = @cihazId
+        SELECT M1_1, M1_2, M2_1, M2_2, M3_1, M3_2, M4_1, M4_2, M5_1, M5_2, M6_1, M6_2, M7_1, M7_2
+        FROM clients WHERE CIHAZID = @cihazId LIMIT 1
         """;
 
     private const string Gunluk = """
@@ -252,7 +252,7 @@ public static class PgOzet
         ];
     }
 
-    /// <summary>dbo.rolantiSuresi: kontak açık ve duran (hız &lt; 5) aralıklar; 5 dk ve üzeri olanların toplamı (dk).</summary>
+    /// <summary>rolantiSuresi: kontak açık ve duran (hız &lt; 5) aralıklar; 5 dk ve üzeri olanların toplamı (dk).</summary>
     private static double RolantiSuresi(IEnumerable<(DateTime Tarih, int Hiz, bool Kontak)> satirlar)
     {
         var basladi = false;
@@ -280,7 +280,7 @@ public static class PgOzet
         return Math.Round(toplam, 1);
     }
 
-    /// <summary>dbo.hareketSuresi: kontak açıkken harekete başlama ile durma arası sürelerin toplamı (dk).</summary>
+    /// <summary>hareketSuresi: kontak açıkken harekete başlama ile durma arası sürelerin toplamı (dk).</summary>
     private static double HareketSuresi(IEnumerable<(DateTime Tarih, int Hiz, bool Kontak)> satirlar)
     {
         var basladi = false;
@@ -306,7 +306,7 @@ public static class PgOzet
     }
 
     /// <summary>
-    /// dbo.mesafeHesapla karşılığı (metre): aralığın ilk ve son sayacı farkı, tam km. Aralık yeni gateway başlangıcından
+    /// mesafeHesapla karşılığı (metre): aralığın ilk ve son sayacı farkı, tam km. Aralık yeni gateway başlangıcından
     /// önce başlıyorsa ya da PostgreSQL'e ulaşılamazsa null; çağıran eski fonksiyona döner.
     /// </summary>
     public static async Task<double?> AralikMesafeAsync(PgDb? pg, string cihazId, DateTime t1, DateTime t2, CancellationToken ct)

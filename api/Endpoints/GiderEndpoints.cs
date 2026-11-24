@@ -94,8 +94,8 @@ public static class GiderEndpoints
 
     // Gider takibi açık, kullanıcıya ait araçlar (eski menü ve formlar da yalnız FMS = 1 araçları gösteriyordu).
     private const string GiderAraclari = """
-        SELECT c.ID, c.CIHAZID, c.PLAKA, c.ICON FROM clients c WITH (NOLOCK)
-        JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        SELECT c.ID, c.CIHAZID, c.PLAKA, c.ICON FROM clients c
+        JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
         WHERE c.STATUS = 1 AND c.FMS = 1
         """;
 
@@ -122,7 +122,7 @@ public static class GiderEndpoints
             var p = P(k); p["arac"] = arac;
             var kolonlar = string.Join(", ", t.Alanlar.Select(a => "f." + a.Kolon));
             var sql = $"""
-                SELECT f.ID, {kolonlar} FROM {t.Tablo} f WITH (NOLOCK)
+                SELECT f.ID, {kolonlar} FROM {t.Tablo} f
                 WHERE f.CIHAZID = (SELECT x.CIHAZID FROM ({GiderAraclari}) x WHERE x.ID = @arac)
                 ORDER BY f.TARIH DESC, f.ID DESC
                 """;

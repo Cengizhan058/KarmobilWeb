@@ -11,7 +11,7 @@ public sealed class MasrafRaporu : IRapor
 {
     private const string Sorgu = """
         SELECT r.TARIH, c.PLAKA, r.RPTURU, r.URUN, r.ACIKLAMA, r.FIYAT
-        FROM fms_toplammasraflar r WITH (NOLOCK), clients c WITH (NOLOCK)
+        FROM fms_toplammasraflar r, clients c
         WHERE c.CIHAZID = r.CIHAZID AND c.FMS = 1 AND r.CIHAZID = @cihazId
           AND r.TARIH BETWEEN @t1 AND @t2
           AND (@tablo = '' OR r.RPTABLE = @tablo)

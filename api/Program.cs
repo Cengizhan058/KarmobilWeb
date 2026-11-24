@@ -17,8 +17,8 @@ if (!builder.Environment.IsDevelopment())
     var anahtar = builder.Configuration["Auth:SecretKey"] ?? "";
     if (anahtar.Length < 32 || anahtar.Contains("yerel-gelistirme"))
         throw new InvalidOperationException("Auth:SecretKey üretim için ayarlanmamış (appsettings.Production.json, en az 32 karakter).");
-    if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Karmobil")))
-        throw new InvalidOperationException("ConnectionStrings:Karmobil ayarlanmamış (appsettings.Production.json).");
+    if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("KarmobilPg")))
+        throw new InvalidOperationException("ConnectionStrings:KarmobilPg ayarlanmamış (appsettings.Production.json).");
 }
 
 var authKey = AuthKey.Olustur(builder.Configuration);
@@ -107,7 +107,7 @@ app.MapGet("/api/health", async (SqlDb db, CancellationToken ct) =>
         return Results.Json(new
         {
             status = "yapilandirilmamis",
-            error = "Veritabanı bağlantısı girilmemiş (ConnectionStrings:Karmobil). Bkz. README.md."
+            error = "Veritabanı bağlantısı girilmemiş (ConnectionStrings:KarmobilPg). Bkz. README.md."
         }, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
@@ -171,7 +171,7 @@ using (var scope = app.Services.CreateScope())
     app.Logger.LogInformation(
         db.Yapilandirilmis
             ? $"Veritabanı hedefi: {db.Target} (salt okunur kullanım)"
-            : "Veritabanı bağlantısı yapılandırılmamış (ConnectionStrings:Karmobil).");
+            : "Veritabanı bağlantısı yapılandırılmamış (ConnectionStrings:KarmobilPg).");
 }
 
 app.Run();

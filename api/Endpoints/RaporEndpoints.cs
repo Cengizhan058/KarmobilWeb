@@ -14,33 +14,33 @@ public static class RaporEndpoints
 {
     // Kullanıcının erişebildiği araçlar (userclients + usermobiles), seçilen kimliklerle sınırlı.
     internal const string ErisilenAraclar = """
-        SELECT c.ID, c.CIHAZID, c.PLAKA FROM clients c WITH (NOLOCK)
+        SELECT c.ID, c.CIHAZID, c.PLAKA FROM clients c
         WHERE c.STATUS = 1 AND c.ID IN (
-            SELECT CLIENTID FROM userclients WITH (NOLOCK) WHERE USERID = @kullaniciId
-            UNION SELECT CLIENTID FROM usermobiles WITH (NOLOCK) WHERE USERID = @kullaniciId)
+            SELECT CLIENTID FROM userclients WHERE USERID = @kullaniciId
+            UNION SELECT CLIENTID FROM usermobiles WHERE USERID = @kullaniciId)
         ORDER BY c.PLAKA
         """;
 
     // Gider raporlarında: kullanıcının gider takibi açık araçları (eski fms formlarındaki liste).
     private const string GiderAraclari = """
-        SELECT c.ID, c.CIHAZID, c.PLAKA FROM clients c WITH (NOLOCK)
-        JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        SELECT c.ID, c.CIHAZID, c.PLAKA FROM clients c
+        JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
         WHERE c.STATUS = 1 AND c.FMS = 1
         ORDER BY c.PLAKA
         """;
 
     // Seçim listeleri (eski _forms_raporX.asp'lerdeki DB'den dolan select'ler). Hepsi kullanıcıya göre süzülür.
-    private const string KatmanKosulu = "(l.USERID = @kullaniciId OR (l.SUBUSERS = 1 AND l.USERID = (SELECT GROUPID FROM users WITH (NOLOCK) WHERE ID = @kullaniciId)))";
+    private const string KatmanKosulu = "(l.USERID = @kullaniciId OR (l.SUBUSERS = 1 AND l.USERID = (SELECT GROUPID FROM users WHERE ID = @kullaniciId)))";
     private static readonly Dictionary<string, string> SecenekSorgulari = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["alarmTurleri"] = "SELECT RAPORKODU AS DEGER, RAPORADI AS AD FROM raportanim WITH (NOLOCK) ORDER BY RAPORADI",
-        ["suruculer"] = "SELECT KIMLIKID AS DEGER, ADSOYAD AS AD FROM surucukimlik WITH (NOLOCK) WHERE USERID = @kullaniciId ORDER BY ADSOYAD",
-        ["komutKodlari"] = "SELECT KOMUT AS DEGER, ACIKLAMA AS AD FROM cihazkomutkod WITH (NOLOCK) ORDER BY ACIKLAMA",
-        ["canbusGirisleri"] = "SELECT KOMUT AS DEGER, TITLE AS AD FROM canbusinputs WITH (NOLOCK) ORDER BY TITLE",
-        ["bolgeler"] = "SELECT ID AS DEGER, REGION_NAME AS AD FROM regions WITH (NOLOCK) WHERE USERID = @kullaniciId ORDER BY REGION_NAME",
-        ["gruplar"] = "SELECT ID AS DEGER, GROUPNAME AS AD FROM groups WITH (NOLOCK) WHERE USERID = @kullaniciId ORDER BY GROUPNAME",
-        ["katmanlar"] = $"SELECT l.ID AS DEGER, l.LAYERNAME AS AD FROM layers l WITH (NOLOCK) WHERE {KatmanKosulu} ORDER BY l.LAYERNAME",
-        ["noktalar"] = $"SELECT u.ID AS DEGER, CONCAT(l.LAYERNAME, ' / ', u.TITLE) AS AD FROM userpoints u WITH (NOLOCK) JOIN layers l WITH (NOLOCK) ON l.ID = u.LAYERID WHERE {KatmanKosulu} ORDER BY l.LAYERNAME, u.TITLE",
+        ["alarmTurleri"] = "SELECT RAPORKODU AS DEGER, RAPORADI AS AD FROM raportanim ORDER BY RAPORADI",
+        ["suruculer"] = "SELECT KIMLIKID AS DEGER, ADSOYAD AS AD FROM surucukimlik WHERE USERID = @kullaniciId ORDER BY ADSOYAD",
+        ["komutKodlari"] = "SELECT KOMUT AS DEGER, ACIKLAMA AS AD FROM cihazkomutkod ORDER BY ACIKLAMA",
+        ["canbusGirisleri"] = "SELECT KOMUT AS DEGER, TITLE AS AD FROM canbusinputs ORDER BY TITLE",
+        ["bolgeler"] = "SELECT ID AS DEGER, REGION_NAME AS AD FROM regions WHERE USERID = @kullaniciId ORDER BY REGION_NAME",
+        ["gruplar"] = "SELECT ID AS DEGER, GROUPNAME AS AD FROM groups WHERE USERID = @kullaniciId ORDER BY GROUPNAME",
+        ["katmanlar"] = $"SELECT l.ID AS DEGER, l.LAYERNAME AS AD FROM layers l WHERE {KatmanKosulu} ORDER BY l.LAYERNAME",
+        ["noktalar"] = $"SELECT u.ID AS DEGER, CONCAT(l.LAYERNAME, ' / ', u.TITLE) AS AD FROM userpoints u JOIN layers l ON l.ID = u.LAYERID WHERE {KatmanKosulu} ORDER BY l.LAYERNAME, u.TITLE",
     };
 
     public static void MapRapor(this IEndpointRouteBuilder app)

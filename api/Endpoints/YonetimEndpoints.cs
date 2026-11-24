@@ -19,19 +19,19 @@ public static class YonetimEndpoints
     // Telefonla takip (CIHAZTIPI = 'GSM') eski araç yönetimi listesinde yoktu.
     private const string YonetimAraclari = """
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.CIHAZTIPI, c.ICON
-        FROM clients c WITH (NOLOCK) JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
-        WHERE c.STATUS = 1 AND ISNULL(c.CIHAZTIPI, '') <> 'GSM'
+        FROM clients c JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        WHERE c.STATUS = 1 AND COALESCE(c.CIHAZTIPI, '') <> 'GSM'
         ORDER BY c.PLAKA
         """;
 
     private const string AracKaydi = """
         SELECT c.ID, c.CIHAZID, c.GSM, c.CIHAZTIPI, c.PLAKA, c.ARACSAHIBI, c.ARACCINSI, c.ARACMARKASI, c.ARACTIPI, c.SOFOR, c.EHLIYETNO,
                c.ICON, c.MTARIH1, c.MTARIH2, c.STARIH1, c.STARIH2, c.KTARIH1, c.KTARIH2, c.ETARIH1, c.ETARIH2,
-               dbo.kadranKm(c.CIHAZID) AS KADRAN_KM, c.KADRAN_KMTARIH, c.MOTOR_KM, c.LASTIK_KM, c.SKMESAFE,
+               kadranKm(c.CIHAZID) AS KADRAN_KM, c.KADRAN_KMTARIH, c.MOTOR_KM, c.LASTIK_KM, c.SKMESAFE,
                u.MCHECK, u.SCHECK, u.KCHECK, u.ECHECK, u.MOTOR AS MOTORCHECK, u.LASTIK AS LASTIKCHECK
-        FROM clients c WITH (NOLOCK)
-        JOIN userclients uc WITH (NOLOCK) ON uc.CLIENTID = c.ID AND uc.USERID = @kullaniciId
-        LEFT JOIN uyarilar u WITH (NOLOCK) ON u.CIHAZID = c.CIHAZID AND u.USERID = @kullaniciId
+        FROM clients c
+        JOIN userclients uc ON uc.CLIENTID = c.ID AND uc.USERID = @kullaniciId
+        LEFT JOIN uyarilar u ON u.CIHAZID = c.CIHAZID AND u.USERID = @kullaniciId
         WHERE c.STATUS = 1 AND c.ID = @id
         """;
 
@@ -65,20 +65,20 @@ public static class YonetimEndpoints
         VALUES (@kullaniciId, @cihazId, @uM, @uS, @uK, @uE, @uMotor, @uLastik);
 
         IF EXISTS (SELECT 1 FROM kadran WHERE CIHAZID = @cihazId)
-            UPDATE kadran SET MESAFE = (SELECT TOP 1 SKMESAFE FROM clients WITH (NOLOCK) WHERE CIHAZID = @cihazId) WHERE CIHAZID = @cihazId;
+            UPDATE kadran SET MESAFE = (SELECT TOP 1 SKMESAFE FROM clients WHERE CIHAZID = @cihazId) WHERE CIHAZID = @cihazId;
         ELSE
-            INSERT INTO kadran (CIHAZID, MESAFE) SELECT TOP 1 CIHAZID, SKMESAFE FROM clients WITH (NOLOCK) WHERE CIHAZID = @cihazId;
+            INSERT INTO kadran (CIHAZID, MESAFE) SELECT TOP 1 CIHAZID, SKMESAFE FROM clients WHERE CIHAZID = @cihazId;
         COMMIT;
         SELECT 1;
         """;
 
-    private const string Ikonlar = "SELECT ICONNO, ICONNAME FROM icons WITH (NOLOCK) ORDER BY ICONNO";
+    private const string Ikonlar = "SELECT ICONNO, ICONNAME FROM icons ORDER BY ICONNO";
 
     // ---- Gruplar (filolar) ----
     private const string GrupListesi = """
         SELECT g.ID, g.GROUPNAME, g.PARENTID,
-               (SELECT STUFF((SELECT ',' + CAST(m.CLIENTID AS varchar(12)) FROM groupmembers m WITH (NOLOCK) WHERE m.GROUPID = g.ID FOR XML PATH('')), 1, 1, '')) AS UYELER
-        FROM groups g WITH (NOLOCK) WHERE g.USERID = @kullaniciId ORDER BY g.GROUPNAME
+               (SELECT STUFF((SELECT ',' + CAST(m.CLIENTID AS varchar(12)) FROM groupmembers m WHERE m.GROUPID = g.ID FOR XML PATH('')), 1, 1, '')) AS UYELER
+        FROM groups g WHERE g.USERID = @kullaniciId ORDER BY g.GROUPNAME
         """;
 
     // @uyeler: virgülle ayrılmış araç kimlikleri (yalnız rakam, C# tarafında int'ten üretilir; SQL 2012'de STRING_SPLIT yok).
@@ -91,12 +91,12 @@ public static class YonetimEndpoints
             BEGIN ROLLBACK; SELECT -1; RETURN; END
         IF @id IS NULL
         BEGIN
-            INSERT INTO groups (GROUPNAME, USERID, PARENTID) VALUES (@ad, @kullaniciId, ISNULL(@ustId, 0));
+            INSERT INTO groups (GROUPNAME, USERID, PARENTID) VALUES (@ad, @kullaniciId, COALESCE(@ustId, 0));
             SET @id = SCOPE_IDENTITY();
         END
         ELSE
         BEGIN
-            UPDATE groups SET GROUPNAME = @ad, PARENTID = ISNULL(@ustId, 0) WHERE ID = @id AND USERID = @kullaniciId;
+            UPDATE groups SET GROUPNAME = @ad, PARENTID = COALESCE(@ustId, 0) WHERE ID = @id AND USERID = @kullaniciId;
             IF @@ROWCOUNT = 0 BEGIN ROLLBACK; SELECT 0; RETURN; END
         END
         DELETE FROM groupmembers WHERE GROUPID = @id;
@@ -115,11 +115,11 @@ public static class YonetimEndpoints
         """;
 
     // ---- Listeler (salt okuma) ----
-    // Arızalı/montajsız: eski _getClientsPasifArizaAraclar.asp (dbo.AktifMi(KONTROLTARIH) = 0).
+    // Arızalı/montajsız: eski _getClientsPasifArizaAraclar.asp (AktifMi(KONTROLTARIH) = 0).
     private const string ArizaliAraclar = """
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.KONTROLTARIH, c.EHLIYETNO, c.CIHAZTIPI, c.ILKSINYALTARIH
-        FROM clients c WITH (NOLOCK) JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
-        WHERE c.STATUS = 1 AND dbo.AktifMi(c.KONTROLTARIH) = 0
+        FROM clients c JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        WHERE c.STATUS = 1 AND AktifMi(c.KONTROLTARIH) = 0
         ORDER BY c.PLAKA
         """;
 
@@ -127,11 +127,11 @@ public static class YonetimEndpoints
     // Rapor kodları: E1 = ana enerji kesildi (raportanim "ENERJI ALARMI"), E0 = enerji geldi, F0 = sahte cihaz takıldı.
     private const string CihazSagligi = """
         DECLARE @t1 datetime = DATEADD(day, -7, GETDATE());
-        SELECT c.ID, c.CIHAZID, c.PLAKA, c.KONTROLTARIH, dbo.AktifMi(c.KONTROLTARIH) AS AKTIF,
-               CASE WHEN EXISTS (SELECT 1 FROM kadran kd WITH (NOLOCK) WHERE kd.CIHAZID = c.CIHAZID) THEN 1 ELSE 0 END AS KADRANVAR,
+        SELECT c.ID, c.CIHAZID, c.PLAKA, c.KONTROLTARIH, AktifMi(c.KONTROLTARIH) AS AKTIF,
+               CASE WHEN EXISTS (SELECT 1 FROM kadran kd WHERE kd.CIHAZID = c.CIHAZID) THEN 1 ELSE 0 END AS KADRANVAR,
                s.ADET, s.HAREKETLI, s.KONTAKACIK, s.MESAFEDEGISTI, s.KESINTI, s.SAHTE, e.RAPORKODU AS SONENERJI, e.TARIH AS SONENERJITARIH
-        FROM clients c WITH (NOLOCK)
-        JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        FROM clients c
+        JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
         OUTER APPLY (
             SELECT COUNT(*) AS ADET,
                    SUM(CASE WHEN k.HIZ >= 20 THEN 1 ELSE 0 END) AS HAREKETLI,
@@ -139,9 +139,9 @@ public static class YonetimEndpoints
                    CASE WHEN MAX(CASE WHEN k.HIZ >= 20 THEN k.MESAFE END) > MIN(CASE WHEN k.HIZ >= 20 THEN k.MESAFE END) THEN 1 ELSE 0 END AS MESAFEDEGISTI,
                    SUM(CASE WHEN k.RAPORKODU = 'E1' THEN 1 ELSE 0 END) AS KESINTI,
                    SUM(CASE WHEN k.RAPORKODU = 'F0' THEN 1 ELSE 0 END) AS SAHTE
-            FROM konumlar k WITH (NOLOCK) WHERE k.CIHAZID = c.CIHAZID AND k.TARIH >= @t1) s
+            FROM konumlar k WHERE k.CIHAZID = c.CIHAZID AND k.TARIH >= @t1) s
         OUTER APPLY (
-            SELECT TOP 1 k.RAPORKODU, k.TARIH FROM konumlar k WITH (NOLOCK)
+            SELECT TOP 1 k.RAPORKODU, k.TARIH FROM konumlar k
             WHERE k.CIHAZID = c.CIHAZID AND k.TARIH >= DATEADD(day, -30, GETDATE()) AND k.RAPORKODU IN ('E0', 'E1') ORDER BY k.TARIH DESC) e
         WHERE c.STATUS = 1
         ORDER BY c.PLAKA
@@ -150,11 +150,11 @@ public static class YonetimEndpoints
     // Aktif bildirimler: eski _getAlarmTable.asp (cihazalarm NUM1 > 0). Bölge alarmında (BA) NUM1 1 giriş, 2 çıkış, 3 ikisi; NUM2 bölge kimliği.
     private const string AktifBildirimler = """
         SELECT a.ID, c.PLAKA, a.KOMUT, a.NUM1, a.STR1, a.STR2, r.RAPORADI, b.REGION_NAME
-        FROM cihazalarm a WITH (NOLOCK)
-        JOIN clients c WITH (NOLOCK) ON c.CIHAZID = a.CIHAZID AND c.STATUS = 1
-        JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
-        LEFT JOIN raportanim r WITH (NOLOCK) ON r.RAPORKODU = a.KOMUT
-        LEFT JOIN regions b WITH (NOLOCK) ON a.KOMUT = 'BA' AND b.ID = a.NUM2
+        FROM cihazalarm a
+        JOIN clients c ON c.CIHAZID = a.CIHAZID AND c.STATUS = 1
+        JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        LEFT JOIN raportanim r ON r.RAPORKODU = a.KOMUT
+        LEFT JOIN regions b ON a.KOMUT = 'BA' AND b.ID = a.NUM2
         WHERE a.NUM1 > 0
         ORDER BY c.PLAKA, r.RAPORADI
         """;
@@ -164,12 +164,12 @@ public static class YonetimEndpoints
     private const string ProgramTablosu = """
         SELECT c.ID, c.PLAKA, c.CONNTYPE,
                pz.NUM1 AS PZ1, pz.NUM2 AS PZ, pd.NUM1 AS PD1, pd.NUM4 AS PD, pm.NUM1 AS PM1, pm.NUM2 AS PM, ph.NUM1 AS PH1, ph.NUM2 AS PH
-        FROM clients c WITH (NOLOCK)
-        JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
-        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WITH (NOLOCK) WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PZ') pz
-        OUTER APPLY (SELECT TOP 1 NUM1, NUM4 FROM cihazkomut WITH (NOLOCK) WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PD') pd
-        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WITH (NOLOCK) WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PM') pm
-        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WITH (NOLOCK) WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PH') ph
+        FROM clients c
+        JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PZ') pz
+        OUTER APPLY (SELECT TOP 1 NUM1, NUM4 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PD') pd
+        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PM') pm
+        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PH') ph
         WHERE c.STATUS = 1
         ORDER BY c.PLAKA
         """;
@@ -177,7 +177,7 @@ public static class YonetimEndpoints
     // Motor blokesi aktif araçlar: eski _getClientsBlokeliAraclar.asp (clients.MOTOR = 1).
     private const string BlokeliAraclar = """
         SELECT c.ID, c.CIHAZID, c.GSM, c.PLAKA
-        FROM clients c WITH (NOLOCK) JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        FROM clients c JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
         WHERE c.STATUS = 1 AND c.MOTOR = 1
         ORDER BY c.PLAKA
         """;

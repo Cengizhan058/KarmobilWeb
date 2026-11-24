@@ -89,17 +89,17 @@ public sealed class MesafeTabloRaporu : IRapor
 internal sealed record RaporAracKunye(int Id, string CihazId, string? Plaka, string? AracTipi, string? Surucu, string? Aciklama, string? Filo);
 
 /// <summary>
-/// Eski raporların araç listesi sorgusu (clients + dbo.filoBul; KOPUKLARIFILTRE açıksa dbo.aktifMi), ID sırasıyla.
+/// Eski raporların araç listesi sorgusu (clients + filoBul; KOPUKLARIFILTRE açıksa aktifMi), ID sırasıyla.
 /// Araç kimlikleri @a0,@a1,... parametreleriyle verilir.
 /// </summary>
 internal static class RaporAracKunyesi
 {
     private const string Sorgu = """
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.ARACTIPI, c.SOFOR, c.EHLIYETNO,
-               dbo.filoBul(@kullaniciId, c.ID) AS FILO
-        FROM clients c WITH (NOLOCK)
+               filoBul(@kullaniciId, c.ID) AS FILO
+        FROM clients c
         WHERE c.STATUS = 1
-          AND (@kopuk = 0 OR dbo.aktifMi(c.KONTROLTARIH) = 1)
+          AND (@kopuk = 0 OR aktifMi(c.KONTROLTARIH) = 1)
           AND c.ID IN ({0})
         ORDER BY c.ID
         """;

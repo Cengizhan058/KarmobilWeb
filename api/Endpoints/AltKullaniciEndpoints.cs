@@ -20,24 +20,24 @@ public static class AltKullaniciEndpoints
 
     private const string Liste = """
         SELECT u.ID, u.USERNAME, u.YW, u.YA, u.YP, u.YG, u.YR,
-               (SELECT COUNT(*) FROM userclients uc WITH (NOLOCK) WHERE uc.USERID = u.ID) AS ARACSAYISI
-        FROM users u WITH (NOLOCK) WHERE u.GROUPID = @kullaniciId ORDER BY u.USERNAME
+               (SELECT COUNT(*) FROM userclients uc WHERE uc.USERID = u.ID) AS ARACSAYISI
+        FROM users u WHERE u.GROUPID = @kullaniciId ORDER BY u.USERNAME
         """;
 
     private const string Araclari = """
-        SELECT uc.CLIENTID FROM userclients uc WITH (NOLOCK)
-        JOIN users u WITH (NOLOCK) ON u.ID = uc.USERID AND u.GROUPID = @kullaniciId
+        SELECT uc.CLIENTID FROM userclients uc
+        JOIN users u ON u.ID = uc.USERID AND u.GROUPID = @kullaniciId
         WHERE uc.USERID = @id
         """;
 
-    private const string AdVarMi = "SELECT COUNT(*) FROM users WITH (NOLOCK) WHERE USERNAME = @ad AND ID <> @id";
-    private const string AltSayisi = "SELECT COUNT(*) FROM users WITH (NOLOCK) WHERE GROUPID = @kullaniciId";
+    private const string AdVarMi = "SELECT COUNT(*) FROM users WHERE USERNAME = @ad AND ID <> @id";
+    private const string AltSayisi = "SELECT COUNT(*) FROM users WHERE GROUPID = @kullaniciId";
 
     // Araç atama: yalnız ana kullanıcının araçları (eskide denetim yoktu). @hedef alt kullanıcı, {0} araç parametreleri.
     private const string AraclariYaz = """
         DELETE FROM userclients WHERE USERID = @hedef;
         INSERT userclients (USERID, CLIENTID)
-          SELECT DISTINCT @hedef, uc.CLIENTID FROM userclients uc WITH (NOLOCK)
+          SELECT DISTINCT @hedef, uc.CLIENTID FROM userclients uc
           WHERE uc.USERID = @kullaniciId AND uc.CLIENTID IN ({0});
         """;
 

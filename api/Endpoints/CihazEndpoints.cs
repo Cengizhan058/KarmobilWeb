@@ -13,7 +13,7 @@ namespace Karmobil.Api.Endpoints;
 ///     pil sıfırlama alınmadı (pil/şarj özelliği kullanılmıyor).
 ///   Akıllı motor blokaj (smart_block, _getSmartBlock.asp, _prcSmartBlock.asp): motorbloke tablosunda haftalık saat planı.
 ///     Yetki: users.AKILLIBLOKE.
-///   Motor blokaj (bilgi panelindeki düğme, _prcBloke.asp): cihazkomut 'CIKIS4 AC' / 'CIKIS4 KAPAT' + dbo.trcRequest.
+///   Motor blokaj (bilgi panelindeki düğme, _prcBloke.asp): cihazkomut 'CIKIS4 AC' / 'CIKIS4 KAPAT' + trcRequest.
 ///     Yalnız blokaj donanımı olan araçta (clients.MOTOR 0 / 1).
 /// </summary>
 public static partial class CihazEndpoints
@@ -34,23 +34,23 @@ public static partial class CihazEndpoints
     ];
 
     private const string Sahip = """
-        SELECT c.CIHAZID, c.MOTOR FROM clients c WITH (NOLOCK)
-        JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        SELECT c.CIHAZID, c.MOTOR FROM clients c
+        JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
         WHERE c.STATUS = 1 AND c.ID = @aracId
         """;
 
     // PD'de süre NUM4'te (NUM2 = 5, NUM3 = 15 sabit), diğerlerinde NUM2.
     private const string ProgramOku = """
         SELECT KOMUT, NUM1, CASE WHEN KOMUT = 'PD' THEN NUM4 ELSE NUM2 END AS DEGER, STATUS, TARIH
-        FROM cihazkomut WITH (NOLOCK) WHERE CIHAZID = @cihazId AND KOMUT IN ('PZ', 'PD', 'PM', 'PH')
+        FROM cihazkomut WHERE CIHAZID = @cihazId AND KOMUT IN ('PZ', 'PD', 'PM', 'PH')
         """;
 
     private const string AracTablosu = """
         SET XACT_ABORT ON;
         BEGIN TRAN;
         DECLARE @a TABLE (CIHAZID nvarchar(64) PRIMARY KEY, ID int);
-        INSERT @a SELECT c.CIHAZID, MIN(c.ID) FROM clients c WITH (NOLOCK)
-          JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        INSERT @a SELECT c.CIHAZID, MIN(c.ID) FROM clients c
+          JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
           WHERE c.STATUS = 1 AND c.ID IN ({0}) GROUP BY c.CIHAZID;
 
         """;
@@ -68,8 +68,8 @@ public static partial class CihazEndpoints
 
     private const string BlokajOku = """
         SELECT TOP 1 m.M1_1, m.M1_2, m.M2_1, m.M2_2, m.M3_1, m.M3_2, m.M4_1, m.M4_2, m.M5_1, m.M5_2, m.M6_1, m.M6_2, m.M7_1, m.M7_2
-        FROM motorbloke m WITH (NOLOCK)
-        JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = m.CLIENTID AND u.USERID = @kullaniciId
+        FROM motorbloke m
+        JOIN userclients u ON u.CLIENTID = m.CLIENTID AND u.USERID = @kullaniciId
         WHERE m.CLIENTID = @aracId
         """;
 
@@ -90,7 +90,7 @@ public static partial class CihazEndpoints
         ELSE
             INSERT INTO cihazkomut (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS, TARIH, UID)
             VALUES (@cihazId, @komut, '-', '-', 0, 0, 0, 0, 0, GETDATE(), @kullaniciId);
-        EXEC dbo.trcRequest @cihazId, @komut;
+        EXEC trcRequest @cihazId, @komut;
         """;
 
     [GeneratedRegex(@"^([01]\d|2[0-3]):[0-5]\d$")]

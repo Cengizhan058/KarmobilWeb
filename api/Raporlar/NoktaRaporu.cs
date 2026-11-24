@@ -16,8 +16,8 @@ public sealed class NoktaRaporu : IRapor
     // Eski: layers (USERID = kullanıcı, isteğe bağlı ID) → her grup için userpoints (LAYERID, isteğe bağlı ID).
     private const string NoktaSorgu = """
         SELECT p.X, p.Y, p.TITLE
-        FROM layers l WITH (NOLOCK)
-        INNER JOIN userpoints p WITH (NOLOCK) ON p.LAYERID = l.ID
+        FROM layers l
+        INNER JOIN userpoints p ON p.LAYERID = l.ID
         WHERE l.USERID = @kullaniciId
           AND (@katman IS NULL OR l.ID = @katman)
           AND (@nokta IS NULL OR p.ID = @nokta)
@@ -27,7 +27,7 @@ public sealed class NoktaRaporu : IRapor
     // @@ARACLAR@@ yalnızca @a0,@a1,... parametre adlarıyla değiştirilir; değerler parametredir.
     private const string KonumSorgu = """
         SELECT clients.ID AS CLID, clients.PLAKA, konumlar.CIHAZID, konumlar.TARIH, konumlar.X, konumlar.Y
-        FROM konumlar WITH (NOLOCK), clients WITH (NOLOCK)
+        FROM konumlar, clients
         WHERE clients.STATUS = 1
           AND konumlar.TARIH BETWEEN CONVERT(datetime, @t1, 120) AND CONVERT(datetime, @t2, 120)
           AND konumlar.CIHAZID IN (@@ARACLAR@@)

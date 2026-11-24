@@ -1,41 +1,45 @@
-using System.Data;
 using System.Globalization;
-using Microsoft.Data.SqlClient;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace Karmobil.Api.Data;
 
 /// <summary>
-/// Tek veri erişim katmanı (SQL Server, "requests" veritabanı).
+/// Tek veri erişim katmanı: eski MSSQL "requests" veritabanının PostgreSQL'e aktarılmış hali (eski şeması).
+/// Tablo ve kolon adları aynı, küçük harfle; sorgulardaki büyük harfli adlar PostgreSQL'de küçük harfe çevrildiği için
+/// aynen çalışır. Satırlar büyük/küçük harf duyarsız sözlüklerle döner (s["CIHAZID"] = s["cihazid"]).
+/// Eski MSSQL fonksiyonlarının karşılıkları eski şemada (db/eski_fonksiyonlar.sql).
 ///
-/// Bu veritabanını gateway (cihaz verisi), eski ASP site ve mobil uygulama da
-/// kullanır. Yeni API kendi ekranlarının ihtiyacı dışında hiçbir tabloya
-/// yazmaz; özellikle users.SESSION_ID gibi eski sitenin oturum alanlarına
-/// dokunulmaz (eski sitedeki oturumları düşürür).
+/// Metin parametreleri tür belirtilmeden gönderilir: PostgreSQL türü sorgudaki yerinden çıkarır. Eski kod kimlikleri
+/// çoğu yerde metin olarak verdiği ("USERID = @kullaniciId") için tamsayı kolonla karşılaştırma böylece çalışır.
+/// users.SESSION_ID gibi eski sitenin oturum alanlarına dokunulmaz.
 /// </summary>
-public sealed class SqlDb(IConfiguration config, ILogger<SqlDb> logger)
+public sealed class SqlDb : IAsyncDisposable
 {
-    private readonly string _connectionString = config.GetConnectionString("Karmobil") ?? "";
+    private readonly NpgsqlDataSource? _kaynak;
+    private readonly string _hedef = "(yapılandırılmamış)";
+    private readonly ILogger<SqlDb> _logger;
 
-    public bool Yapilandirilmis => !string.IsNullOrWhiteSpace(_connectionString);
+    public SqlDb(IConfiguration config, ILogger<SqlDb> logger)
+    {
+        _logger = logger;
+        var cs = config.GetConnectionString("KarmobilPg");
+        if (string.IsNullOrWhiteSpace(cs)) return;
+        var b = new NpgsqlConnectionStringBuilder(cs)
+        {
+            SearchPath = "eski,public",
+            Timezone = "Europe/Istanbul",
+            CommandTimeout = 60,
+            ApplicationName = "karmobil-api",
+        };
+        _kaynak = NpgsqlDataSource.Create(b.ConnectionString);
+        _hedef = $"{b.Host}/{b.Database}";
+    }
+
+    public bool Yapilandirilmis => _kaynak is not null;
 
     /// <summary>Loglarda gösterilecek hedef (parola içermez).</summary>
-    public string Target
-    {
-        get
-        {
-            if (!Yapilandirilmis) return "(yapılandırılmamış)";
-            var b = new SqlConnectionStringBuilder(_connectionString);
-            return $"{b.DataSource}/{b.InitialCatalog}";
-        }
-    }
-
-    /// <summary>Açık bağlantı döndürür. Çağıran <c>await using</c> ile kapatmalıdır.</summary>
-    public async Task<SqlConnection> AcAsync(CancellationToken ct)
-    {
-        var conn = new SqlConnection(_connectionString);
-        await conn.OpenAsync(ct);
-        return conn;
-    }
+    public string Target => _hedef;
 
     // -----------------------------------------------------------------------
     //  Okuma
@@ -46,9 +50,7 @@ public sealed class SqlDb(IConfiguration config, ILogger<SqlDb> logger)
         IReadOnlyDictionary<string, object?>? parametreler = null,
         CancellationToken ct = default)
     {
-        await using var conn = await AcAsync(ct);
-        await using var cmd = KomutHazirla(conn, sql, parametreler);
-
+        await using var cmd = KomutHazirla(sql, parametreler);
         var satirlar = new List<Dictionary<string, object?>>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
 
@@ -77,8 +79,7 @@ public sealed class SqlDb(IConfiguration config, ILogger<SqlDb> logger)
         IReadOnlyDictionary<string, object?>? parametreler = null,
         CancellationToken ct = default)
     {
-        await using var conn = await AcAsync(ct);
-        await using var cmd = KomutHazirla(conn, sql, parametreler);
+        await using var cmd = KomutHazirla(sql, parametreler);
         var sonuc = await cmd.ExecuteScalarAsync(ct);
         if (sonuc is null || sonuc == DBNull.Value) return default;
         if (sonuc is T dogrudan) return dogrudan;
@@ -88,7 +89,7 @@ public sealed class SqlDb(IConfiguration config, ILogger<SqlDb> logger)
     }
 
     // -----------------------------------------------------------------------
-    //  Yazma (yalnızca yeni arayüzün kendi işlemleri: görünüm tercihleri, anlık konum)
+    //  Yazma (yalnızca yeni arayüzün kendi işlemleri)
     // -----------------------------------------------------------------------
 
     /// <summary>Tek bir yazma deyimi çalıştırır; etkilenen satır sayısını döner.</summary>
@@ -97,8 +98,7 @@ public sealed class SqlDb(IConfiguration config, ILogger<SqlDb> logger)
         IReadOnlyDictionary<string, object?>? parametreler = null,
         CancellationToken ct = default)
     {
-        await using var conn = await AcAsync(ct);
-        await using var cmd = KomutHazirla(conn, sql, parametreler);
+        await using var cmd = KomutHazirla(sql, parametreler);
         return await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -106,20 +106,25 @@ public sealed class SqlDb(IConfiguration config, ILogger<SqlDb> logger)
     //  Yardımcılar
     // -----------------------------------------------------------------------
 
-    private static SqlCommand KomutHazirla(
-        SqlConnection conn,
-        string sql,
-        IReadOnlyDictionary<string, object?>? parametreler)
+    private NpgsqlCommand KomutHazirla(string sql, IReadOnlyDictionary<string, object?>? parametreler)
     {
-        var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.CommandType = CommandType.Text;
-        cmd.CommandTimeout = 60;
+        if (_kaynak is null) throw new InvalidOperationException("ConnectionStrings:KarmobilPg ayarlanmamış.");
+        var cmd = _kaynak.CreateCommand(sql);
 
         if (parametreler is not null)
         {
             foreach (var (ad, deger) in parametreler)
-                cmd.Parameters.AddWithValue("@" + ad, deger ?? DBNull.Value);
+            {
+                cmd.Parameters.Add(deger switch
+                {
+                    // Tür PostgreSQL'e bırakılır (metin, tarih metni, tamsayı kolonla karşılaştırılan kimlik metni ya da NULL).
+                    null => new NpgsqlParameter(ad, NpgsqlDbType.Unknown) { Value = DBNull.Value },
+                    string s => new NpgsqlParameter(ad, NpgsqlDbType.Unknown) { Value = s },
+                    // Yerel saat (eski veriler saat dilimsiz yerel saat).
+                    DateTime d => new NpgsqlParameter(ad, NpgsqlDbType.Timestamp) { Value = DateTime.SpecifyKind(d, DateTimeKind.Unspecified) },
+                    _ => new NpgsqlParameter(ad, deger),
+                });
+            }
         }
 
         return cmd;
@@ -130,16 +135,16 @@ public sealed class SqlDb(IConfiguration config, ILogger<SqlDb> logger)
     {
         try
         {
-            await using var conn = await AcAsync(ct);
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT 1";
+            await using var cmd = KomutHazirla("SELECT 1", null);
             await cmd.ExecuteScalarAsync(ct);
             return true;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Karmobil veritabanı bağlantı kontrolü başarısız.");
+            _logger.LogError(ex, "Karmobil veritabanı bağlantı kontrolü başarısız.");
             return false;
         }
     }
+
+    public ValueTask DisposeAsync() => _kaynak?.DisposeAsync() ?? ValueTask.CompletedTask;
 }

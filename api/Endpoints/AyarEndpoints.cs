@@ -61,14 +61,14 @@ public static partial class AyarEndpoints
 
     private const string SahipKosulu = "c.STATUS = 1 AND c.ID = @id AND c.ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullaniciId)";
     private static readonly string RuhsatOku =
-        $"SELECT c.PLAKA, {string.Join(", ", RuhsatAlanlari.Select(a => "c." + a.Kolon))} FROM clients c WITH (NOLOCK) WHERE {SahipKosulu}";
+        $"SELECT c.PLAKA, {string.Join(", ", RuhsatAlanlari.Select(a => "c." + a.Kolon))} FROM clients c WHERE {SahipKosulu}";
     private static readonly string RuhsatYaz =
         $"UPDATE c SET {string.Join(", ", RuhsatAlanlari.Select(a => $"{a.Kolon} = @{a.Kolon}"))} FROM clients c WHERE {SahipKosulu}";
 
     // Mesai: gün 1-7 (Pazartesi-Pazar), başlangıç/bitiş "SS:dd" ya da "-" (mesai yok).
     private static readonly string[] MesaiKolonlari = Enumerable.Range(1, 7).SelectMany(g => new[] { $"M{g}_1", $"M{g}_2" }).ToArray();
     private static readonly string MesaiOku =
-        $"SELECT {string.Join(", ", MesaiKolonlari.Select(m => "c." + m))} FROM clients c WITH (NOLOCK) WHERE {SahipKosulu}";
+        $"SELECT {string.Join(", ", MesaiKolonlari.Select(m => "c." + m))} FROM clients c WHERE {SahipKosulu}";
     // Seçilen araçlara toplu uygulanır (eski formda olduğu gibi); @araclar virgüllü kimlik listesi (yalnız rakam).
     private static readonly string MesaiYaz = $"""
         UPDATE clients SET {string.Join(", ", MesaiKolonlari.Select(m => $"{m} = @{m}"))}
@@ -77,7 +77,7 @@ public static partial class AyarEndpoints
         """;
 
     private const string KartListesi = """
-        SELECT ID, KIMLIKID, ADSOYAD, EHLIYETNO, GSMNO, CREATEDATE FROM surucukimlik WITH (NOLOCK) WHERE USERID = @kullaniciId ORDER BY KIMLIKID
+        SELECT ID, KIMLIKID, ADSOYAD, EHLIYETNO, GSMNO, CREATEDATE FROM surucukimlik WHERE USERID = @kullaniciId ORDER BY KIMLIKID
         """;
     private const string KartGuncelle = """
         UPDATE surucukimlik SET ADSOYAD = @adSoyad, EHLIYETNO = @ehliyetNo, GSMNO = @gsmNo WHERE ID = @id AND USERID = @kullaniciId

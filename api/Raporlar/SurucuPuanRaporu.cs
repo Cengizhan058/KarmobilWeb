@@ -11,23 +11,23 @@ public sealed class SurucuPuanRaporu : IRapor
 {
     // {araclar} yerine yalnızca parametre adları (@a0,@a1,...) yazılır; değerler parametre olarak gider.
     private const string Sorgu = """
-        SELECT dbo.surucuAdi(SURUCUID) AS SURUCU, CONVERT(date, TARIHBASLA, 120) AS TARIH,
-            (SELECT PLAKA FROM clients WITH (NOLOCK) WHERE clients.CIHAZID = seferozet.CIHAZID) AS PLAKA,
+        SELECT surucuAdi(SURUCUID) AS SURUCU, CONVERT(date, TARIHBASLA, 120) AS TARIH,
+            (SELECT PLAKA FROM clients WHERE clients.CIHAZID = seferozet.CIHAZID) AS PLAKA,
             SUM(ROLANTISURE) AS ROLANTI_SURE, SUM(IHLALSAY) AS IHLAL_SAY, MAX(HIZMAX) AS MAX_HIZ,
             SUM(MESAFE) / 1000 AS TOPLAM_MESAFE,
             CONVERT(BIGINT, ROUND(90 - (10 + SUM(ROLANTISURE)) / (0.01 + ((SUM(MESAFE) / 1000) / (SUM(IHLALSAY) + 0.0001))), 0)) AS EKONOMIK_SURUS,
             CONVERT(BIGINT, ROUND(90 - (10 + SUM(IHLALSAY)) / (0.0001 + ((SUM(MESAFE) / 1000) / (SUM(IHLALSAY) + 0.0001))), 0)) AS GUVENLI_SURUS
-        FROM seferozet WITH (NOLOCK)
+        FROM seferozet
         WHERE CIHAZID IN ({araclar})
             {kimlik}
             AND TARIHBASLA BETWEEN @t1 AND @t2
             AND MESAFE > 0
-            AND SURUCUID IN (SELECT KIMLIKID FROM surucukimlik WITH (NOLOCK) WHERE KIMLIKID = seferozet.SURUCUID)
+            AND SURUCUID IN (SELECT KIMLIKID FROM surucukimlik WHERE KIMLIKID = seferozet.SURUCUID)
         GROUP BY CONVERT(date, TARIHBASLA, 120), SURUCUID, CIHAZID
         """;
 
     private const string KimlikHepsi =
-        "AND SURUCUID IN (SELECT KIMLIKID FROM surucukimlik WITH (NOLOCK) WHERE USERID = @kullaniciId)";
+        "AND SURUCUID IN (SELECT KIMLIKID FROM surucukimlik WHERE USERID = @kullaniciId)";
 
     private const string KimlikTek = "AND SURUCUID = @kimlik";
 

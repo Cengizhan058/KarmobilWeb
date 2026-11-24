@@ -55,7 +55,7 @@ public static class GecmisEndpoints
         };
 
         var yordam = poi ? Sql.GecmisKonumlarPoi : Sql.GecmisKonumlar;
-        // Toplam mesafe: yeni gateway kapsıyorsa PostgreSQL'den (sayaç farkı), değilse dbo.mesafeHesapla.
+        // Toplam mesafe: yeni gateway kapsıyorsa PostgreSQL'den (sayaç farkı), değilse mesafeHesapla.
         var mesafe = await PgOzet.AralikMesafeAsync(pg, cihazId, baslangic, bitis, ct)
             ?? await db.TekDegerAsync<object>(Sql.AralikMesafe, p, ct);
 

@@ -259,7 +259,7 @@ public static class MobilUyumEndpoints
         clients = (clients ?? "all").Trim();
         if (clients.StartsWith("F:", StringComparison.OrdinalIgnoreCase) && int.TryParse(clients[2..], out var grupId))
         {
-            var uyeler = (await db.SorguAsync("SELECT CLIENTID FROM groupmembers WITH (NOLOCK) WHERE GROUPID = @grupId",
+            var uyeler = (await db.SorguAsync("SELECT CLIENTID FROM groupmembers WHERE GROUPID = @grupId",
                 new Dictionary<string, object?> { ["grupId"] = grupId }, ct)).Select(s => Convert.ToInt32(s["CLIENTID"], CultureInfo.InvariantCulture)).ToHashSet();
             araclar = araclar.Where(a => uyeler.Contains(a.Id)).ToList();
         }

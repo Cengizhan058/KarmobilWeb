@@ -10,7 +10,7 @@ namespace Karmobil.Api.Raporlar;
 /// </summary>
 public sealed class YolcuRaporu : IRapor
 {
-    private const string Sorgu = "EXEC reportYolcuAsc @cihazid = @cihazId, @tarih1 = @t1, @tarih2 = @t2";
+    private const string Sorgu = EskiRaporSql.Yolcu;
 
     private static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
 

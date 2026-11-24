@@ -43,7 +43,7 @@ public static class AracEndpoints
                 ["ilk"] = simdi.Date.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 ["son"] = simdi.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
             };
-            // Bugünkü mesafe: yeni gateway kapsıyorsa PostgreSQL'den (sayaç farkı), değilse dbo.mesafeHesapla.
+            // Bugünkü mesafe: yeni gateway kapsıyorsa PostgreSQL'den (sayaç farkı), değilse mesafeHesapla.
             var mesafeMetre = await PgOzet.AralikMesafeAsync(pg, cihazId, simdi.Date, simdi, ct)
                 ?? Ondalik(await db.TekDegerAsync<object>(Sql.GunlukMesafe, p, ct));
 

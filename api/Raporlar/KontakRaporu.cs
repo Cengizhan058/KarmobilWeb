@@ -10,8 +10,8 @@ namespace Karmobil.Api.Raporlar;
 /// </summary>
 public sealed class KontakRaporu : IRapor
 {
-    private const string Sorgu = "EXEC reportPosAsc @cihazid = @cihazId, @tarih1 = @t1, @tarih2 = @t2";
-    private const string SurucuSorgu = "SELECT TOP 1 ADSOYAD FROM surucukimlik WITH (NOLOCK) WHERE KIMLIKID = @kimlik";
+    private const string Sorgu = EskiRaporSql.KonumlarArtan;
+    private const string SurucuSorgu = "SELECT ADSOYAD FROM surucukimlik WHERE KIMLIKID = @kimlik LIMIT 1";
 
     public string Kod => "report_ignition";
     public string Baslik => "Sefer Özeti Raporu";

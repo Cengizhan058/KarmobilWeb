@@ -12,13 +12,13 @@ namespace Karmobil.Api.Endpoints;
 /// </summary>
 public static class GenelEndpoints
 {
-    private const string Araclarim = "SELECT CLIENTID FROM userclients WITH (NOLOCK) WHERE USERID = @kullaniciId";
+    private const string Araclarim = "SELECT CLIENTID FROM userclients WHERE USERID = @kullaniciId";
 
     // Genel durum (eski genelDurum): son 25 dakikada sinyal verenler hız / kontağa göre, kalanlar "veri yok". Araç başına
     // satır; sinyal / hız / kontak yeni gateway'in cihaz_durum'u daha yeniyse oradan (bkz. CanliDurum).
     private const string GenelDurum = $"""
         SELECT c.CIHAZID, c.KONTROLTARIH, c.SKTARIH, c.CURRENTSPEED, c.KONTAK
-        FROM clients c WITH (NOLOCK)
+        FROM clients c
         WHERE c.STATUS = 1 AND c.ID IN ({Araclarim})
         """;
 
@@ -26,10 +26,10 @@ public static class GenelEndpoints
     private const string Alarmlar = $"""
         DECLARE @g1 datetime = CONVERT(date, GETDATE()), @g2 datetime = DATEADD(day, 1, CONVERT(date, GETDATE()));
         SELECT rt.RAPORKODU, rt.RAPORADI,
-               (SELECT COUNT(*) FROM konumlar k WITH (NOLOCK)
-                WHERE k.CIHAZID IN (SELECT CIHAZID FROM clients WITH (NOLOCK) WHERE STATUS = 1 AND ID IN ({Araclarim}))
+               (SELECT COUNT(*) FROM konumlar k
+                WHERE k.CIHAZID IN (SELECT CIHAZID FROM clients WHERE STATUS = 1 AND ID IN ({Araclarim}))
                   AND k.TARIH >= @g1 AND k.TARIH < @g2 AND k.RAPORKODU = rt.RAPORKODU) AS ADET
-        FROM raportanim rt WITH (NOLOCK)
+        FROM raportanim rt
         WHERE rt.RAPORKODU IN ('AH', 'XR', 'BA')
         ORDER BY rt.RAPORADI
         """;
@@ -39,8 +39,8 @@ public static class GenelEndpoints
     private const string Mesafeler = $"""
         SELECT c.ID, c.CIHAZID, c.PLAKA, m.MAXM - m.MINM AS MESAFE, CASE WHEN m.MESAI = -1 THEN 0 ELSE m.MESAI END AS MESAI,
                c.M1_1, c.M1_2, c.M2_1, c.M2_2, c.M3_1, c.M3_2, c.M4_1, c.M4_2, c.M5_1, c.M5_2, c.M6_1, c.M6_2, c.M7_1, c.M7_2
-        FROM clients c WITH (NOLOCK)
-        LEFT JOIN mesafe m WITH (NOLOCK) ON m.CIHAZID = c.CIHAZID AND m.TARIH = CONVERT(date, GETDATE())
+        FROM clients c
+        LEFT JOIN mesafe m ON m.CIHAZID = c.CIHAZID AND m.TARIH = CONVERT(date, GETDATE())
         WHERE c.STATUS = 1 AND c.ID IN ({Araclarim})
         """;
 
@@ -48,15 +48,15 @@ public static class GenelEndpoints
     private const string Hizlar = $"""
         DECLARE @g1 datetime = CONVERT(date, GETDATE()), @g2 datetime = DATEADD(day, 1, CONVERT(date, GETDATE()));
         SELECT c.ID, c.PLAKA, MAX(k.HIZ) AS MAKS, SUM(CAST(k.HIZ AS bigint)) AS TOPLAM, COUNT(*) AS ADET
-        FROM clients c WITH (NOLOCK)
-        JOIN konumlar k WITH (NOLOCK) ON k.CIHAZID = c.CIHAZID AND k.TARIH >= @g1 AND k.TARIH < @g2 AND k.RAPORKODU = 'VZ' AND k.HIZ >= 5
+        FROM clients c
+        JOIN konumlar k ON k.CIHAZID = c.CIHAZID AND k.TARIH >= @g1 AND k.TARIH < @g2 AND k.RAPORKODU = 'VZ' AND k.HIZ >= 5
         WHERE c.STATUS = 1 AND c.ID IN ({Araclarim})
         GROUP BY c.ID, c.PLAKA
         """;
 
     private const string MesajListesi = """
         SELECT m.ID, m.TARIH, u.ADI_SOYADI, u.USERNAME, m.BASLIK, m.MESAJ, m.DURUM
-        FROM mesajlar m WITH (NOLOCK) LEFT JOIN users u WITH (NOLOCK) ON u.ID = m.KIMDEN
+        FROM mesajlar m LEFT JOIN users u ON u.ID = m.KIMDEN
         WHERE m.KIME = @kullaniciId
         ORDER BY m.TARIH DESC
         """;
@@ -66,13 +66,13 @@ public static class GenelEndpoints
 
     private const string DvrAraclari = $"""
         SELECT c.ID, c.PLAKA, LTRIM(RTRIM(c.DVRIPNO)) AS DVR
-        FROM clients c WITH (NOLOCK)
-        WHERE c.STATUS = 1 AND c.ID IN ({Araclarim}) AND ISNULL(LTRIM(RTRIM(c.DVRIPNO)), '') NOT IN ('', '1.1.1.1')
+        FROM clients c
+        WHERE c.STATUS = 1 AND c.ID IN ({Araclarim}) AND COALESCE(LTRIM(RTRIM(c.DVRIPNO)), '') NOT IN ('', '1.1.1.1')
         ORDER BY c.PLAKA
         """;
 
     // Eski conn3.asp bayi kodunu sabit 'karmobil' alıyordu.
-    private const string Bayi = "SELECT TOP 1 TITLE, DESTEKTEL, DESTEKWEB FROM bayiler WITH (NOLOCK) WHERE STATUS = '1' AND BID = 'karmobil'";
+    private const string Bayi = "SELECT TOP 1 TITLE, DESTEKTEL, DESTEKWEB FROM bayiler WHERE STATUS = '1' AND BID = 'karmobil'";
 
     public static void MapGenel(this IEndpointRouteBuilder app)
     {

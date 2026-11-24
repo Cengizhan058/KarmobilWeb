@@ -11,7 +11,7 @@ namespace Karmobil.Api.Raporlar;
 public sealed class HavuzRaporu : IRapor
 {
     // {araclar} yerine yalnızca parametre adları (@a0,@a1,...) yazılır; değerler parametre olarak gider.
-    private const string FiloSorgu = "SELECT c.ID, dbo.filoBul(@kullaniciId, c.ID) AS FILO FROM clients c WITH (NOLOCK) WHERE c.ID IN ({araclar})";
+    private const string FiloSorgu = "SELECT c.ID, filoBul(@kullaniciId, c.ID) AS FILO FROM clients c WHERE c.ID IN ({araclar})";
 
     public string Kod => "report_havuz";
     public string Baslik => "Havuz Verimlilik Raporu";
@@ -27,7 +27,7 @@ public sealed class HavuzRaporu : IRapor
         var bit = istek.Bitis!.Value;
         var araclar = istek.Araclar.OrderBy(a => a.Id).ToList();
 
-        // Filo adları (dbo.filoBul) tek sorguda.
+        // Filo adları (filoBul) tek sorguda.
         var filoParam = new Dictionary<string, object?> { ["kullaniciId"] = istek.Kullanici.Id.ToString() };
         var adlar = new List<string>(araclar.Count);
         for (var i = 0; i < araclar.Count; i++)

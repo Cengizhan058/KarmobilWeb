@@ -15,14 +15,14 @@ namespace Karmobil.Api.Raporlar;
 public sealed class BolgeRaporu : IRapor
 {
     private const string TumBolgeler =
-        "SELECT ID, REGION_NAME, CONVERT(nvarchar(max), NOKTALAR) AS NOKTALAR FROM regions WITH (NOLOCK) WHERE USERID = @kullaniciId";
+        "SELECT ID, REGION_NAME, CONVERT(nvarchar(max), NOKTALAR) AS NOKTALAR FROM regions WHERE USERID = @kullaniciId";
 
     private const string TekBolge =
-        "SELECT ID, REGION_NAME, CONVERT(nvarchar(max), NOKTALAR) AS NOKTALAR FROM regions WITH (NOLOCK) WHERE USERID = @kullaniciId AND (CONVERT(varchar(20), ID) = @bolge OR REGION_NAME = @bolge)";
+        "SELECT ID, REGION_NAME, CONVERT(nvarchar(max), NOKTALAR) AS NOKTALAR FROM regions WHERE USERID = @kullaniciId AND (CONVERT(varchar(20), ID) = @bolge OR REGION_NAME = @bolge)";
 
     // reportRegion gibi tüm satırlar (reportPosAsc VK paketlerini atar); kolonlar reportPosAsc ile aynı.
     private const string Sorgu = """
-        SELECT k.*, c.ID AS CLID, c.PLAKA FROM clients c WITH (NOLOCK), konumlar k WITH (NOLOCK)
+        SELECT k.*, c.ID AS CLID, c.PLAKA FROM clients c, konumlar k
         WHERE k.TARIH BETWEEN CONVERT(datetime, @t1, 120) AND CONVERT(datetime, @t2, 120) AND k.CIHAZID = c.CIHAZID AND c.CIHAZID = @cihazId ORDER BY k.TARIH
         """;
 

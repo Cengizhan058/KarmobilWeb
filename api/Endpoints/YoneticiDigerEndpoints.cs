@@ -33,14 +33,14 @@ public static class YoneticiDigerEndpoints
     private const string LogSql = "INSERT INTO logs (USERID, ACTION, DATE, IPNO) VALUES (@kullaniciId, @log, GETDATE(), @ip);";
 
     private const string Kartlar = """
-        SELECT ID, KIMLIKID, ADSOYAD, EHLIYETNO, GSMNO, CREATEDATE FROM surucukimlik WITH (NOLOCK) WHERE USERID = @kullanici ORDER BY ADSOYAD, KIMLIKID
+        SELECT ID, KIMLIKID, ADSOYAD, EHLIYETNO, GSMNO, CREATEDATE FROM surucukimlik WHERE USERID = @kullanici ORDER BY ADSOYAD, KIMLIKID
         """;
 
     private const string KartKaydet = $"""
         SET XACT_ABORT ON;
         BEGIN TRAN;
         IF NOT EXISTS (SELECT 1 FROM users WHERE ID = @kullanici AND USERLEVEL <> 'a') BEGIN ROLLBACK; SELECT 0; RETURN; END
-        IF EXISTS (SELECT 1 FROM surucukimlik WHERE USERID = @kullanici AND KIMLIKID = @kart AND ID <> ISNULL(@id, 0)) BEGIN ROLLBACK; SELECT -1; RETURN; END
+        IF EXISTS (SELECT 1 FROM surucukimlik WHERE USERID = @kullanici AND KIMLIKID = @kart AND ID <> COALESCE(@id, 0)) BEGIN ROLLBACK; SELECT -1; RETURN; END
         IF @id IS NULL
         BEGIN
             INSERT INTO surucukimlik (KIMLIKID, ADSOYAD, EHLIYETNO, GSMNO, USERID) VALUES (@kart, @ad, @ehliyet, @gsm, @kullanici);
@@ -76,7 +76,7 @@ public static class YoneticiDigerEndpoints
         SELECT @adet;
         """;
 
-    private const string Yoneticiler = "SELECT ID, USERNAME, ADMINRIGHTS, ACTIONDATE FROM users WITH (NOLOCK) WHERE USERLEVEL = 'a' ORDER BY USERNAME";
+    private const string Yoneticiler = "SELECT ID, USERNAME, ADMINRIGHTS, ACTIONDATE FROM users WHERE USERLEVEL = 'a' ORDER BY USERNAME";
 
     private const string YetkiYaz = $"""
         UPDATE users SET ADMINRIGHTS = @yetkiler WHERE ID = @id AND USERLEVEL = 'a';

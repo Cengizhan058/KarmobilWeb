@@ -51,43 +51,43 @@ public static class BildirimEndpoints
     public sealed record AliciIstegi(bool Acik, string?[] Adresler);
 
     private const string AracSahip = """
-        SELECT c.CIHAZID FROM clients c WITH (NOLOCK)
-        JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        SELECT c.CIHAZID FROM clients c
+        JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
         WHERE c.STATUS = 1 AND c.ID = @aracId
         """;
 
-    private const string Alicilar = "SELECT EMAIL, EMAIL1, EMAIL2, EMAIL3, GSM, GSM1, GSM2, GSM3 FROM users WITH (NOLOCK) WHERE ID = @kullaniciId";
+    private const string Alicilar = "SELECT EMAIL, EMAIL1, EMAIL2, EMAIL3, GSM, GSM1, GSM2, GSM3 FROM users WHERE ID = @kullaniciId";
 
     // Aracın mevcut tanımları + bu kullanıcının adreslerine kayıtlı e-posta/SMS sayısı (eski _getClientsAlarm.asp).
     private const string AracAyarlari = """
         SELECT x.KOMUT, x.NUM1, x.NUM2, x.NUM3, x.STR1, x.STR2,
-          (SELECT COUNT(*) FROM mailalarm m WITH (NOLOCK) WHERE m.CIHAZID = @cihazId AND m.ALARM = x.KOMUT
+          (SELECT COUNT(*) FROM mailalarm m WHERE m.CIHAZID = @cihazId AND m.ALARM = x.KOMUT
              AND m.EMAIL IN (u.EMAIL1, u.EMAIL2, u.EMAIL3)) AS MAIL,
-          (SELECT COUNT(*) FROM smsalarm s WITH (NOLOCK) WHERE s.CIHAZID = @cihazId AND s.ALARM = x.KOMUT
+          (SELECT COUNT(*) FROM smsalarm s WHERE s.CIHAZID = @cihazId AND s.ALARM = x.KOMUT
              AND s.GSM IN (u.GSM1, u.GSM2, u.GSM3)) AS SMS
         FROM (
-          SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazkomut WITH (NOLOCK) WHERE CIHAZID = @cihazId AND KOMUT = 'PH'
-          UNION ALL SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazalarm WITH (NOLOCK)
+          SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazkomut WHERE CIHAZID = @cihazId AND KOMUT = 'PH'
+          UNION ALL SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazalarm
             WHERE CIHAZID = @cihazId AND KOMUT IN ('XD', 'XH', 'XE', 'AA', 'XZ', 'DK')
-          UNION ALL SELECT TOP 1 KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazalarm WITH (NOLOCK)
+          UNION ALL SELECT TOP 1 KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazalarm
             WHERE CIHAZID = @cihazId AND KOMUT = 'BA' AND NUM3 = @kullaniciId
-          UNION ALL SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazsensor WITH (NOLOCK) WHERE CIHAZID = @cihazId AND KOMUT IN ('XR', 'XI')
-        ) x CROSS JOIN users u WITH (NOLOCK)
+          UNION ALL SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazsensor WHERE CIHAZID = @cihazId AND KOMUT IN ('XR', 'XI')
+        ) x CROSS JOIN users u
         WHERE u.ID = @kullaniciId
         """;
 
-    private const string SeciliBolgeler = "SELECT NUM2 FROM cihazalarm WITH (NOLOCK) WHERE CIHAZID = @cihazId AND KOMUT = 'BA' AND NUM3 = @kullaniciId";
+    private const string SeciliBolgeler = "SELECT NUM2 FROM cihazalarm WHERE CIHAZID = @cihazId AND KOMUT = 'BA' AND NUM3 = @kullaniciId";
 
-    private const string Bolgeler = "SELECT ID, REGION_NAME FROM regions WITH (NOLOCK) WHERE USERID = @kullaniciId ORDER BY REGION_NAME";
-    private const string Rotalar = "SELECT ID, TITLE FROM routes WITH (NOLOCK) WHERE USERID = @kullaniciId ORDER BY TITLE";
+    private const string Bolgeler = "SELECT ID, REGION_NAME FROM regions WHERE USERID = @kullaniciId ORDER BY REGION_NAME";
+    private const string Rotalar = "SELECT ID, TITLE FROM routes WHERE USERID = @kullaniciId ORDER BY TITLE";
 
     // Kayıt işleminin başı: seçilen araçlardan kullanıcınınkiler @a tablosuna alınır, sonraki her şey yalnız onlara yazar.
     private const string KayitBasi = """
         SET XACT_ABORT ON;
         BEGIN TRAN;
         DECLARE @a TABLE (CIHAZID nvarchar(64) PRIMARY KEY);
-        INSERT @a SELECT DISTINCT c.CIHAZID FROM clients c WITH (NOLOCK)
-          JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
+        INSERT @a SELECT DISTINCT c.CIHAZID FROM clients c
+          JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
           WHERE c.STATUS = 1 AND c.ID IN ({0});
         DECLARE @e TABLE (E nvarchar(250)); DECLARE @g TABLE (G nvarchar(20));
         INSERT @e SELECT v.E FROM users u CROSS APPLY (VALUES (u.EMAIL1), (u.EMAIL2), (u.EMAIL3)) v(E)
@@ -112,7 +112,7 @@ public static class BildirimEndpoints
         DELETE x FROM cihazalarm x JOIN @a a ON a.CIHAZID = x.CIHAZID WHERE x.KOMUT = 'BA' AND x.NUM3 = @kullaniciId;
         INSERT cihazalarm (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS)
           SELECT a.CIHAZID, 'BA', @{0}s1, @{0}s2, @{0}n1, r.ID, @kullaniciId, 0, 0
-          FROM @a a CROSS JOIN regions r WITH (NOLOCK)
+          FROM @a a CROSS JOIN regions r
           WHERE r.USERID = @kullaniciId {1};
         UPDATE c SET ROTABOLGESTATUS = 0, ROTABOLGETYPE = CASE WHEN @{0}n1 > 0 THEN 'B' + CAST(CAST(@{0}n1 AS int) AS nvarchar(2)) ELSE '-' END
           FROM clients c JOIN @a a ON a.CIHAZID = c.CIHAZID;
@@ -136,7 +136,7 @@ public static class BildirimEndpoints
         SET XACT_ABORT ON;
         BEGIN TRAN;
         DECLARE @a TABLE (CIHAZID nvarchar(64));
-        INSERT @a SELECT c.CIHAZID FROM clients c WITH (NOLOCK) JOIN userclients u WITH (NOLOCK) ON u.CLIENTID = c.ID WHERE u.USERID = @kullaniciId;
+        INSERT @a SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID WHERE u.USERID = @kullaniciId;
         DECLARE @o1 nvarchar(250), @o2 nvarchar(250), @o3 nvarchar(250);
         SELECT @o1 = {2}1, @o2 = {2}2, @o3 = {2}3 FROM users WHERE ID = @kullaniciId;
         IF @acik = 1

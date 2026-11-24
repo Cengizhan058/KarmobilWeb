@@ -5,21 +5,21 @@ namespace Karmobil.Api.Raporlar;
 /// <summary>
 /// Araç bakım raporu (eski: data/_raporBakim.asp). Kullanıcının araçlarında motor / lastik bakımına kalan km:
 /// round((MOTOR_KM - SKMESAFE) / 1000), negatifse 0. Yalnızca MOTOR_KM ya da LASTIK_KM &gt; 0 olan araçlar.
-/// KOPUKLARIFILTRE açıksa yalnızca aktif (dbo.aktifMi) araçlar. Sayaç, yeni gateway'in cihaz_durum km'si daha büyükse oradan.
+/// KOPUKLARIFILTRE açıksa yalnızca aktif (aktifMi) araçlar. Sayaç, yeni gateway'in cihaz_durum km'si daha büyükse oradan.
 /// </summary>
 public sealed class BakimRaporu : IRapor
 {
     private const string Sorgu = """
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.SKMESAFE, c.MOTOR_KM, c.LASTIK_KM
-        FROM clients c WITH (NOLOCK), userclients u WITH (NOLOCK)
+        FROM clients c, userclients u
         WHERE c.STATUS = 1 AND u.USERID = @kullaniciId AND c.ID = u.CLIENTID
         ORDER BY PLAKA, c.ID
         """;
 
     private const string SorguAktifler = """
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.SKMESAFE, c.MOTOR_KM, c.LASTIK_KM
-        FROM clients c WITH (NOLOCK), userclients u WITH (NOLOCK)
-        WHERE c.STATUS = 1 AND dbo.aktifMi(c.KONTROLTARIH) = 1 AND u.USERID = @kullaniciId AND c.ID = u.CLIENTID
+        FROM clients c, userclients u
+        WHERE c.STATUS = 1 AND aktifMi(c.KONTROLTARIH) = 1 AND u.USERID = @kullaniciId AND c.ID = u.CLIENTID
         ORDER BY PLAKA, c.ID
         """;
 

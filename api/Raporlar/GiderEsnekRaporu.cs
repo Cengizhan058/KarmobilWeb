@@ -12,7 +12,7 @@ public sealed class GiderEsnekRaporu : IRapor
 {
     private const string Sorgu = """
         SELECT r.CIHAZID, r.RPTABLE, SUM(r.FIYAT) AS TOPLAM
-        FROM fms_toplammasraflar r WITH (NOLOCK)
+        FROM fms_toplammasraflar r
         WHERE r.TARIH BETWEEN @t1 AND @t2
           AND r.CIHAZID IN ({0})
           AND r.RPTABLE IN ({1})

@@ -14,18 +14,18 @@ public sealed class SonKonumRaporu : IRapor
 {
     private const string Sorgu = """
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.DVRIPNO, c.KONTROLTARIH, c.SKTARIH, c.SKMESAFE, c.KONTAK,
-               dbo.kadranKm(c.CIHAZID) AS KADRAN_KM,
-               (CASE WHEN ABS(DATEDIFF(hour, c.KONTROLTARIH, GETDATE())) > 24 THEN 'Veri Yok'
+               kadranKm(c.CIHAZID) AS KADRAN_KM,
+               (CASE WHEN ABS(datediff('hour', c.KONTROLTARIH, GETDATE())) > 24 THEN 'Veri Yok'
                      ELSE CASE WHEN c.CURRENTSPEED < 5 THEN CASE WHEN c.KONTAK = '1' THEN 'Rolanti' ELSE 'Park' END
                                ELSE 'Hareketli' END END) AS DURUM,
-               DATEDIFF(minute, c.LASTSTOP, GETDATE()) AS PARKSURESI,
+               datediff('minute', c.LASTSTOP, GETDATE()) AS PARKSURESI,
                c.HATA, c.GPSHATA, c.CURRENTSPEED,
-               dbo.checkPOI(@kullaniciId, c.SKX, c.SKY) AS POI, c.SKKONUM,
-               dbo.surucuBul(@kullaniciId, c.SOFOR) AS CSURUCU,
-               dbo.filoBul(@kullaniciId, c.ID) AS FILOADI
-        FROM clients c WITH (NOLOCK), userclients u WITH (NOLOCK)
+               checkPOI(@kullaniciId, c.SKX, c.SKY) AS POI, c.SKKONUM,
+               surucuBul(@kullaniciId, c.SOFOR) AS CSURUCU,
+               filoBul(@kullaniciId, c.ID) AS FILOADI
+        FROM clients c, userclients u
         WHERE c.STATUS = 1 AND u.USERID = @kullaniciId AND c.ID = u.CLIENTID
-          AND (@grupId IS NULL OR c.ID IN (SELECT CLIENTID FROM groupmembers WITH (NOLOCK) WHERE GROUPID = @grupId))
+          AND (@grupId IS NULL OR c.ID IN (SELECT CLIENTID FROM groupmembers WHERE GROUPID = @grupId))
         ORDER BY c.KONTROLTARIH DESC
         """;
 
@@ -173,7 +173,7 @@ public sealed class SonKonumRaporu : IRapor
                 degerler.Add($"({i}, @x{i}, @y{i})");
             }
             var poi = await db.SorguAsync(
-                $"SELECT v.i, dbo.checkPOI(@kullaniciId, v.x, v.y) AS POI FROM (VALUES {string.Join(", ", degerler)}) v(i, x, y)", p, ct);
+                $"SELECT v.i, checkPOI(@kullaniciId, v.x, v.y) AS POI FROM (VALUES {string.Join(", ", degerler)}) v(i, x, y)", p, ct);
             foreach (var s in poi) yeni[Convert.ToInt32(s["i"])]["POI"] = s["POI"];
         }
     }

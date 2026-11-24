@@ -10,7 +10,7 @@ namespace Karmobil.Api.Raporlar;
 public sealed class KimlikRaporu : IRapor
 {
     // Eski: set dateformat ymd; raporKimlik uid, 'clients', 'kimlik_id', 'tarih1', 'tarih2'
-    private const string Sorgu = "SET DATEFORMAT ymd; EXEC raporKimlik @kullaniciId, @cihazId, @kimlikId, @t1, @t2";
+    private const string Sorgu = EskiRaporSql.Kimlik;
 
     public string Kod => "report_rfid";
     public string Baslik => "Görevli Raporu";

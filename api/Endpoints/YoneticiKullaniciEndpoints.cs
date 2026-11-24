@@ -33,21 +33,21 @@ public static class YoneticiKullaniciEndpoints
     // ---- Kullanıcılar ----
     private const string KullaniciListesi = """
         SELECT u.ID, u.USERNAME, u.FIRMAKODU, u.GROUPID, u.YACT, u.ACTIONDATE, a.USERNAME AS ANAHESAP,
-               (SELECT COUNT(*) FROM userclients uc WITH (NOLOCK) WHERE uc.USERID = u.ID) AS ARAC,
-               (SELECT COUNT(*) FROM users x WITH (NOLOCK) WHERE x.GROUPID = u.ID) AS ALT
-        FROM users u WITH (NOLOCK) LEFT JOIN users a WITH (NOLOCK) ON a.ID = u.GROUPID AND u.GROUPID <> 0
+               (SELECT COUNT(*) FROM userclients uc WHERE uc.USERID = u.ID) AS ARAC,
+               (SELECT COUNT(*) FROM users x WHERE x.GROUPID = u.ID) AS ALT
+        FROM users u LEFT JOIN users a ON a.ID = u.GROUPID AND u.GROUPID <> 0
         WHERE u.USERLEVEL <> 'a' ORDER BY u.FIRMAKODU, u.USERNAME
         """;
 
     private const string KullaniciKaydi = """
         SELECT ID, USERNAME, FIRMAKODU, GROUPID, YACT, USERLIMIT, SMSKREDI, GORUNUM, EMAIL, EMAIL1, EMAIL2, EMAIL3, GSM, GSM1, GSM2, GSM3,
                YW, YC, YG, YA, YP, YR, YMLT, EPOSTAONAY, WEBSERVIS, ACTIONDATE, CREATEDATE
-        FROM users WITH (NOLOCK) WHERE ID = @id AND USERLEVEL <> 'a'
+        FROM users WHERE ID = @id AND USERLEVEL <> 'a'
         """;
 
-    private const string KullaniciAraclari = "SELECT CLIENTID FROM userclients WITH (NOLOCK) WHERE USERID = @id";
-    private const string AdVarMi = "SELECT COUNT(*) FROM users WITH (NOLOCK) WHERE USERNAME = @ad AND ID <> ISNULL(@id, 0)";
-    private const string FirmaVarMi = "SELECT COUNT(*) FROM firmalar WITH (NOLOCK) WHERE FIRMAKODU = @firma";
+    private const string KullaniciAraclari = "SELECT CLIENTID FROM userclients WHERE USERID = @id";
+    private const string AdVarMi = "SELECT COUNT(*) FROM users WHERE USERNAME = @ad AND ID <> COALESCE(@id, 0)";
+    private const string FirmaVarMi = "SELECT COUNT(*) FROM firmalar WHERE FIRMAKODU = @firma";
 
     private const string LogSql = "INSERT INTO logs (USERID, ACTION, DATE, IPNO) VALUES (@kullaniciId, @log, GETDATE(), @ip);";
 
@@ -116,16 +116,16 @@ public static class YoneticiKullaniciEndpoints
     // ---- Firmalar ----
     private const string FirmaListesi = """
         SELECT f.ID, f.FIRMAKODU, f.UNVAN, f.SEHIR, f.STATUS,
-               (SELECT COUNT(*) FROM users u WITH (NOLOCK) WHERE u.FIRMAKODU = f.FIRMAKODU) AS KULLANICI
-        FROM firmalar f WITH (NOLOCK) ORDER BY f.FIRMAKODU
+               (SELECT COUNT(*) FROM users u WHERE u.FIRMAKODU = f.FIRMAKODU) AS KULLANICI
+        FROM firmalar f ORDER BY f.FIRMAKODU
         """;
 
     private const string FirmaKaydi = """
         SELECT ID, FIRMAKODU, UNVAN, ADRES, SEHIR, TEL, FAX, YETKILI, VERGINO, EMAIL, WEBADRES, ACIKLAMA, STATUS, BID, BORC, CREATEDATE
-        FROM firmalar WITH (NOLOCK) WHERE ID = @id
+        FROM firmalar WHERE ID = @id
         """;
 
-    private const string FirmaKullanicilari = "SELECT ID, USERNAME, YACT FROM users WITH (NOLOCK) WHERE FIRMAKODU = @firma ORDER BY USERNAME";
+    private const string FirmaKullanicilari = "SELECT ID, USERNAME, YACT FROM users WHERE FIRMAKODU = @firma ORDER BY USERNAME";
 
     private const string FirmaEkle = $"""
         SET XACT_ABORT ON;

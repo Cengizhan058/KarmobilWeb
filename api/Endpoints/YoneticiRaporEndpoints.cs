@@ -19,8 +19,8 @@ public static class YoneticiRaporEndpoints
     public sealed record Tanim(string Kod, string Baslik, string Aciklama, Parametre[] Parametreler, Kolon[] Kolonlar, string Sql, int AzamiGun = 0);
 
     // Ana hesabın (GROUPID = 0) firma kodu: aracın sahibi firma.
-    private const string SahipFirma = "(SELECT TOP 1 u.FIRMAKODU FROM users u WITH (NOLOCK) JOIN userclients uc WITH (NOLOCK) ON uc.USERID = u.ID WHERE uc.CLIENTID = c.ID AND u.GROUPID = 0 AND u.USERLEVEL <> 'a' ORDER BY u.ID)";
-    private const string Kullanicilar = "STUFF((SELECT ', ' + u.USERNAME FROM users u WITH (NOLOCK) JOIN userclients uc WITH (NOLOCK) ON uc.USERID = u.ID WHERE uc.CLIENTID = c.ID ORDER BY u.USERNAME FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, '')";
+    private const string SahipFirma = "(SELECT TOP 1 u.FIRMAKODU FROM users u JOIN userclients uc ON uc.USERID = u.ID WHERE uc.CLIENTID = c.ID AND u.GROUPID = 0 AND u.USERLEVEL <> 'a' ORDER BY u.ID)";
+    private const string Kullanicilar = "STUFF((SELECT ', ' + u.USERNAME FROM users u JOIN userclients uc ON uc.USERID = u.ID WHERE uc.CLIENTID = c.ID ORDER BY u.USERNAME FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, '')";
 
     private static readonly Parametre KullaniciParam = new("kullanici", "Kullanıcı", "kullanici");
 
@@ -33,8 +33,8 @@ public static class YoneticiRaporEndpoints
             $"""
             SELECT c.ID AS id, c.CIHAZID AS cihazId, c.PLAKA AS plaka, c.GSM AS gsm, c.IMEINO AS imei,
                    CASE WHEN c.STATUS = 1 THEN 'Evet' ELSE 'Hayır' END AS abone, c.SERVER2 AS hizmetBitis, {Kullanicilar} AS kullanicilar
-            FROM clients c WITH (NOLOCK)
-            WHERE @kullanici IS NULL OR c.ID IN (SELECT CLIENTID FROM userclients WITH (NOLOCK) WHERE USERID = @kullanici)
+            FROM clients c
+            WHERE @kullanici IS NULL OR c.ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullanici)
             ORDER BY c.ID
             """),
         new("kullanici-gecmisi", "Kullanıcı geçmişi", "Kullanıcıların açtığı sayfalar ve yaptığı işlemler (logs); yeni panelin yönetici işlemleri de burada. En fazla 31 gün, en çok 10.000 satır.",
@@ -43,7 +43,7 @@ public static class YoneticiRaporEndpoints
             [new("tarih", "Tarih", "tarih"), new("kullanici", "Kullanıcı"), new("islem", "İşlem"), new("ip", "IP")],
             """
             SELECT TOP 10000 l.DATE AS tarih, u.USERNAME AS kullanici, l.ACTION AS islem, l.IPNO AS ip
-            FROM logs l WITH (NOLOCK) LEFT JOIN users u WITH (NOLOCK) ON u.ID = l.USERID
+            FROM logs l LEFT JOIN users u ON u.ID = l.USERID
             WHERE l.DATE >= @t1 AND l.DATE < DATEADD(day, 1, @t2) AND (@kullanici IS NULL OR l.USERID = @kullanici)
               -- Eski haritanın 5 sn'de bir çağırdığı alarm sorgusu kayıtların %95'inden fazlası.
               AND (@otomatik = '1' OR l.ACTION NOT LIKE '%/data/[_]raporSonAlarm.asp')
@@ -53,11 +53,11 @@ public static class YoneticiRaporEndpoints
             [new("durum", "Durum", "secim", [new("1", "32 gün içinde bitecek"), new("2", "Süresi geçmiş"), new("3", "Tarihi girilmemiş")], "1")],
             [new("cihazId", "Cihaz ID"), new("plaka", "Plaka"), new("firma", "Firma"), new("hizmetBitis", "Hizmet bitişi", "gun"), new("gun", "Kalan gün", "sayi")],
             $"""
-            SELECT c.CIHAZID AS cihazId, c.PLAKA AS plaka, {SahipFirma} AS firma, c.SERVER2 AS hizmetBitis, DATEDIFF(day, GETDATE(), c.SERVER2) AS gun
-            FROM clients c WITH (NOLOCK)
+            SELECT c.CIHAZID AS cihazId, c.PLAKA AS plaka, {SahipFirma} AS firma, c.SERVER2 AS hizmetBitis, datediff('day', GETDATE(), c.SERVER2) AS gun
+            FROM clients c
             WHERE c.STATUS = 1 AND (
-                (@durum = '1' AND DATEDIFF(day, GETDATE(), c.SERVER2) BETWEEN 0 AND 32)
-             OR (@durum = '2' AND c.SERVER2 > '2000-01-01' AND DATEDIFF(day, GETDATE(), c.SERVER2) < 0)
+                (@durum = '1' AND datediff('day', GETDATE(), c.SERVER2) BETWEEN 0 AND 32)
+             OR (@durum = '2' AND c.SERVER2 > '2000-01-01' AND datediff('day', GETDATE(), c.SERVER2) < 0)
              OR (@durum = '3' AND (c.SERVER2 IS NULL OR c.SERVER2 < '2000-01-01')))
             ORDER BY gun
             """),
@@ -67,9 +67,9 @@ public static class YoneticiRaporEndpoints
              new("farkSaat", "Fark (saat)", "sayi"), new("hiz", "Hız", "sayi"), new("kontak", "Kontak"), new("konum", "Konum")],
             """
             SELECT c.ID AS id, c.PLAKA AS plaka, c.CIHAZID AS cihazId, c.KONTROLTARIH AS gsmTarih, c.SKTARIH AS gpsTarih,
-                   DATEDIFF(hour, c.SKTARIH, c.KONTROLTARIH) AS farkSaat, c.CURRENTSPEED AS hiz,
+                   datediff('hour', c.SKTARIH, c.KONTROLTARIH) AS farkSaat, c.CURRENTSPEED AS hiz,
                    CASE c.KONTAK WHEN '1' THEN 'Açık' WHEN '0' THEN 'Kapalı' ELSE 'Yok' END AS kontak, c.SKKONUM AS konum
-            FROM clients c WITH (NOLOCK) WHERE c.STATUS = 1 AND c.SKID > 0
+            FROM clients c WHERE c.STATUS = 1 AND c.SKID > 0
             ORDER BY farkSaat DESC
             """),
         new("gps-anten", "GPS anten hata raporu", "Cihazın bildirdiği GPS hata kodu olan araçlar.",
@@ -82,7 +82,7 @@ public static class YoneticiRaporEndpoints
                         WHEN '4' THEN 'Hiç GPS verisi alınamıyor (modül hatası)' WHEN '5' THEN 'Sürekli aynı veri alınıyor (modül hatası)'
                         WHEN '6' THEN 'Geçersiz veri alınıyor' ELSE 'Bilinmeyen kod' END AS hata,
                    {SahipFirma} AS firma
-            FROM clients c WITH (NOLOCK) WHERE c.STATUS = 1 AND ISNULL(c.GPSHATA, '0') NOT IN ('0', '-', '')
+            FROM clients c WHERE c.STATUS = 1 AND COALESCE(c.GPSHATA, '0') NOT IN ('0', '-', '')
             ORDER BY c.ID
             """),
         new("firma-dagilimi", "Firma dağılımı", "Aktif firmaların abone araç sayısı ve ana hesabın son girişi.",
@@ -91,11 +91,11 @@ public static class YoneticiRaporEndpoints
              new("aracSayisi", "Araç", "sayi"), new("borc", "Borç", "sayi"), new("sonGiris", "Son giriş", "tarih")],
             """
             SELECT f.FIRMAKODU AS firmaKodu, f.UNVAN AS unvan, f.SEHIR AS sehir, f.VERGINO AS vergiNo, f.BID AS bayi, f.BORC AS borc,
-                   (SELECT COUNT(DISTINCT c.ID) FROM users u WITH (NOLOCK) JOIN userclients uc WITH (NOLOCK) ON uc.USERID = u.ID
-                    JOIN clients c WITH (NOLOCK) ON c.ID = uc.CLIENTID AND c.STATUS = 1
+                   (SELECT COUNT(DISTINCT c.ID) FROM users u JOIN userclients uc ON uc.USERID = u.ID
+                    JOIN clients c ON c.ID = uc.CLIENTID AND c.STATUS = 1
                     WHERE u.FIRMAKODU = f.FIRMAKODU AND u.GROUPID = 0) AS aracSayisi,
-                   (SELECT MAX(NULLIF(u.ACTIONDATE, '1980-01-01')) FROM users u WITH (NOLOCK) WHERE u.FIRMAKODU = f.FIRMAKODU AND u.GROUPID = 0) AS sonGiris
-            FROM firmalar f WITH (NOLOCK) WHERE f.STATUS = 1
+                   (SELECT MAX(NULLIF(u.ACTIONDATE, '1980-01-01')) FROM users u WHERE u.FIRMAKODU = f.FIRMAKODU AND u.GROUPID = 0) AS sonGiris
+            FROM firmalar f WHERE f.STATUS = 1
             ORDER BY aracSayisi DESC, f.FIRMAKODU
             """),
     ];

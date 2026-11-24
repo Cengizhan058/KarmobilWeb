@@ -11,28 +11,28 @@ namespace Karmobil.Api.Endpoints;
 public static class KatmanEndpoints
 {
     private const string Bolgeler = """
-        SELECT ID, REGION_NAME, REGION_COLOR, NOKTALAR FROM regions WITH (NOLOCK) WHERE USERID = @kullaniciId ORDER BY REGION_NAME
+        SELECT ID, REGION_NAME, REGION_COLOR, NOKTALAR FROM regions WHERE USERID = @kullaniciId ORDER BY REGION_NAME
         """;
 
     // _layers.asp: kendi katmanları + ana hesabın (users.GROUPID) alt kullanıcılarla paylaştığı katmanlar.
     private const string Katmanlar = """
         SELECT l.ID, l.LAYERNAME, l.ICONID, l.ICONSIZE, l.ICONCOLOR, l.SUBUSERS, l.USERID
-        FROM layers l WITH (NOLOCK)
+        FROM layers l
         WHERE l.USERID = @kullaniciId
-           OR (l.SUBUSERS = 1 AND l.USERID = (SELECT GROUPID FROM users WITH (NOLOCK) WHERE ID = @kullaniciId))
+           OR (l.SUBUSERS = 1 AND l.USERID = (SELECT GROUPID FROM users WHERE ID = @kullaniciId))
         ORDER BY l.LAYERNAME
         """;
 
     private const string Noktalar = """
         SELECT u.ID, u.LAYERID, u.TITLE, u.DESCRIPTION, u.X, u.Y, u.DIAMETER
-        FROM userpoints u WITH (NOLOCK)
-        JOIN layers l WITH (NOLOCK) ON l.ID = u.LAYERID
+        FROM userpoints u
+        JOIN layers l ON l.ID = u.LAYERID
         WHERE l.USERID = @kullaniciId
-           OR (l.SUBUSERS = 1 AND l.USERID = (SELECT GROUPID FROM users WITH (NOLOCK) WHERE ID = @kullaniciId))
+           OR (l.SUBUSERS = 1 AND l.USERID = (SELECT GROUPID FROM users WHERE ID = @kullaniciId))
         """;
 
     private const string Rotalar = """
-        SELECT ID, TITLE, RENK, [ROUTE].ToString() AS POINTS FROM routes WITH (NOLOCK) WHERE USERID = @kullaniciId ORDER BY TITLE
+        SELECT ID, TITLE, RENK, [ROUTE].ToString() AS POINTS FROM routes WHERE USERID = @kullaniciId ORDER BY TITLE
         """;
 
     public static void MapKatman(this IEndpointRouteBuilder app)

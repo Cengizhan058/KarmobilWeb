@@ -9,7 +9,7 @@ namespace Karmobil.Api.Raporlar;
 /// </summary>
 public sealed class IsMakinesiRaporu : IRapor
 {
-    private const string Sorgu = "EXEC reportPosAsc @cihazid = @cihazId, @tarih1 = @t1, @tarih2 = @t2";
+    private const string Sorgu = EskiRaporSql.KonumlarArtan;
 
     // Eski istemci psure parametresini her zaman 5 gönderir; formda alan yoktur.
     private const int Esik = 5;

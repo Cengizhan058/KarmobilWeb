@@ -10,7 +10,7 @@ namespace Karmobil.Api.Raporlar;
 public sealed class CihazKomutRaporu : IRapor
 {
     private const string Sorgu =
-        "EXEC reportCihazKomutLogs @userid = @kullaniciId, @cihazid = @cihazId, @raporkodu = @raporKodu, @tarih1 = @t1, @tarih2 = @t2";
+        EskiRaporSql.CihazKomutLog;
 
     public string Kod => "cihazkomut_logs";
     public string Baslik => "Cihaz Programlama Geçmişi";

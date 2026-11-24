@@ -13,8 +13,8 @@ public sealed class GenelYakitRaporu : IRapor
 {
     private const string Sorgu = """
         SELECT c.ID, c.CIHAZID, c.PLAKA, y.LITRE, y.TUTAR
-        FROM clients c WITH (NOLOCK)
-        CROSS APPLY (SELECT SUM(LITRE) AS LITRE, SUM(FIYAT) AS TUTAR FROM fms_yakit WITH (NOLOCK)
+        FROM clients c
+        CROSS APPLY (SELECT SUM(LITRE) AS LITRE, SUM(FIYAT) AS TUTAR FROM fms_yakit
                      WHERE CIHAZID = c.CIHAZID AND TARIH BETWEEN @t1 AND @t2) y
         WHERE c.ID IN ({0}) AND y.LITRE > 0
         """;

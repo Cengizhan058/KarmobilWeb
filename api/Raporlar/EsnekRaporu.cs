@@ -17,7 +17,7 @@ public sealed class EsnekRaporu : IRapor
     private const string Sorgu = """
         SELECT K.ID, K.TARIH, C.PLAKA, K.CIHAZID, C.SOFOR, K.KONUM,
                K.KONTAK, K.HIZ, K.Y, K.X, K.ISI, K.RAPORKODU, K.ALARM
-        FROM clients C WITH (NOLOCK), konumlar K WITH (NOLOCK)
+        FROM clients C, konumlar K
         WHERE K.CIHAZID = C.CIHAZID AND C.STATUS = 1 AND C.CIHAZID = @cihazId
           AND K.TARIH BETWEEN CONVERT(smalldatetime, @t1, 120) AND CONVERT(smalldatetime, @t2, 120)
         ORDER BY K.TARIH

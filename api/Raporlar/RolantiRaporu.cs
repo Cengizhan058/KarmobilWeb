@@ -10,7 +10,7 @@ namespace Karmobil.Api.Raporlar;
 /// </summary>
 public sealed class RolantiRaporu : IRapor
 {
-    private const string Sorgu = "EXEC reportPosAsc @cihazid = @cihazId, @tarih1 = @t1, @tarih2 = @t2";
+    private const string Sorgu = EskiRaporSql.KonumlarArtan;
 
     public string Kod => "report_idling";
     public string Baslik => "Rölanti Raporu";

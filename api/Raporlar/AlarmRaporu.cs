@@ -17,7 +17,7 @@ namespace Karmobil.Api.Raporlar;
 public sealed class AlarmRaporu : IRapor
 {
     private const string Sorgu =
-        "EXEC reportAlarm @userid = @kullaniciId, @cihazid = @cihazId, @raporkodu = @raporKodu, @tarih1 = @t1, @tarih2 = @t2";
+        EskiRaporSql.Alarm;
 
     public string Kod => "report_alarms";
     public string Baslik => "Alarm/İhlal Raporu";
@@ -68,7 +68,7 @@ public sealed class AlarmRaporu : IRapor
         HashSet<string>? secili = null;
         if (pgBaslangic is not null)
         {
-            var tanimli = (await db.SorguAsync("SELECT RTRIM(RAPORKODU) AS RAPORKODU FROM raportanim WITH (NOLOCK)", null, ct))
+            var tanimli = (await db.SorguAsync("SELECT RTRIM(RAPORKODU) AS RAPORKODU FROM raportanim", null, ct))
                 .Select(s => s["RAPORKODU"] as string ?? "").ToHashSet();
             secili = raporKodu.ToUpperInvariant() switch
             {

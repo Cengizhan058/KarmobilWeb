@@ -31,11 +31,11 @@ public static class YoneticiEndpoints
     // süzme arayüzde. @kullanici: NULL tümü, -9 stoktaki (hiç kullanıcıya bağlı olmayan), > 0 o kullanıcının araçları.
     private const string AracListesi = """
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.STATUS, c.GSM, c.IMEINO, c.SERVER2, c.KONTROLTARIH,
-               (SELECT COUNT(*) FROM userclients uc WITH (NOLOCK) WHERE uc.CLIENTID = c.ID) AS KULLANICI
-        FROM clients c WITH (NOLOCK)
+               (SELECT COUNT(*) FROM userclients uc WHERE uc.CLIENTID = c.ID) AS KULLANICI
+        FROM clients c
         WHERE (@kullanici IS NULL
-               OR (@kullanici = -9 AND NOT EXISTS (SELECT 1 FROM userclients uc WITH (NOLOCK) WHERE uc.CLIENTID = c.ID))
-               OR c.ID IN (SELECT CLIENTID FROM userclients WITH (NOLOCK) WHERE USERID = @kullanici))
+               OR (@kullanici = -9 AND NOT EXISTS (SELECT 1 FROM userclients uc WHERE uc.CLIENTID = c.ID))
+               OR c.ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullanici))
         ORDER BY c.ID
         """;
 
@@ -43,25 +43,25 @@ public static class YoneticiEndpoints
         SELECT c.ID, c.CIHAZID, c.CIHAZTIPI, c.GSM, c.IMEINO, c.DVRIPNO, c.PLAKA, c.ARACSAHIBI, c.ARACCINSI, c.ARACMARKASI, c.ARACTIPI,
                c.SOFOR, c.EHLIYETNO, c.ICON, c.MTARIH1, c.MTARIH2, c.STARIH1, c.STARIH2, c.KTARIH1, c.KTARIH2, c.ETARIH1, c.ETARIH2,
                c.STATUS, c.SERVER1, c.SERVER2, c.DURUMACIKLAMA, c.PTS, c.FMS, c.MOTOR, c.KAYITTARIHI, c.ILKSINYALTARIH, c.KONTROLTARIH,
-               CASE WHEN EXISTS (SELECT 1 FROM cihazsensor s WITH (NOLOCK) WHERE s.CIHAZID = c.CIHAZID AND s.KOMUT = 'MB') THEN 1 ELSE 0 END AS MB
-        FROM clients c WITH (NOLOCK) WHERE c.ID = @id
+               CASE WHEN EXISTS (SELECT 1 FROM cihazsensor s WHERE s.CIHAZID = c.CIHAZID AND s.KOMUT = 'MB') THEN 1 ELSE 0 END AS MB
+        FROM clients c WHERE c.ID = @id
         """;
 
     private const string AracKullanicilari = """
-        SELECT u.ID, u.USERNAME, u.FIRMAKODU, u.GROUPID FROM userclients uc WITH (NOLOCK) JOIN users u WITH (NOLOCK) ON u.ID = uc.USERID
+        SELECT u.ID, u.USERNAME, u.FIRMAKODU, u.GROUPID FROM userclients uc JOIN users u ON u.ID = uc.USERID
         WHERE uc.CLIENTID = @id ORDER BY u.FIRMAKODU, u.USERNAME
         """;
 
     // Atama listeleri için yönetici olmayan tüm hesaplar. GROUPID = 0 ana hesap (eski listede "*" ile gösteriliyordu).
     private const string KullaniciOzetleri = """
-        SELECT ID, USERNAME, FIRMAKODU, GROUPID, YACT FROM users WITH (NOLOCK) WHERE USERLEVEL <> 'a' ORDER BY FIRMAKODU, USERNAME
+        SELECT ID, USERNAME, FIRMAKODU, GROUPID, YACT FROM users WHERE USERLEVEL <> 'a' ORDER BY FIRMAKODU, USERNAME
         """;
 
     // Ortak denetim: @sonuc -1 CIHAZID başka araçta, -2 IMEI başka araçta (değiştirilmediyse mevcut çift kayda dokunulmaz).
     private const string CakismaDenetimi = """
-        IF @cihazId IS NOT NULL AND EXISTS (SELECT 1 FROM clients WHERE CIHAZID = @cihazId AND ID <> ISNULL(@id, 0))
+        IF @cihazId IS NOT NULL AND EXISTS (SELECT 1 FROM clients WHERE CIHAZID = @cihazId AND ID <> COALESCE(@id, 0))
             BEGIN ROLLBACK; SELECT -1; RETURN; END
-        IF @imei NOT IN ('', '-') AND EXISTS (SELECT 1 FROM clients WHERE IMEINO = @imei AND ID <> ISNULL(@id, 0))
+        IF @imei NOT IN ('', '-') AND EXISTS (SELECT 1 FROM clients WHERE IMEINO = @imei AND ID <> COALESCE(@id, 0))
            AND NOT EXISTS (SELECT 1 FROM clients WHERE ID = @id AND IMEINO = @imei)
             BEGIN ROLLBACK; SELECT -2; RETURN; END
         """;
@@ -98,8 +98,8 @@ public static class YoneticiEndpoints
                              MTARIH1, MTARIH2, STARIH1, STARIH2, KTARIH1, KTARIH2, ETARIH1, ETARIH2,
                              STATUS, SERVER1, SERVER2, DURUMACIKLAMA, PTS, FMS, MOTOR)
         VALUES (@cihazId, @gsm, @imei, @dvr, @plaka, @aracSahibi, @aracCinsi, @aracMarkasi, @aracTipi, @surucu, @aciklama, @ikon,
-                ISNULL(@m1, '2020-01-01'), ISNULL(@m2, '2020-01-01'), ISNULL(@s1, '2020-01-01'), ISNULL(@s2, '2020-01-01'),
-                ISNULL(@k1, '2020-01-01'), ISNULL(@k2, '2020-01-01'), ISNULL(@e1, '2020-01-01'), ISNULL(@e2, '2020-01-01'),
+                COALESCE(@m1, '2020-01-01'), COALESCE(@m2, '2020-01-01'), COALESCE(@s1, '2020-01-01'), COALESCE(@s2, '2020-01-01'),
+                COALESCE(@k1, '2020-01-01'), COALESCE(@k2, '2020-01-01'), COALESCE(@e1, '2020-01-01'), COALESCE(@e2, '2020-01-01'),
                 @status, @srv1, @srv2, @durumAciklama, @pts, @fms, 2);
         SET @hedef = SCOPE_IDENTITY();
         {MotorSql}
@@ -203,7 +203,7 @@ public static class YoneticiEndpoints
     public sealed record TasimaIstegi(int HedefId, bool Gsm, bool EskiyiStogaAl);
     public sealed record TopluAbonelikIstegi(int[]? Araclar, bool Abone, string? Aktivasyon, string? HizmetBitis);
 
-    private const string VekilHedef = "SELECT ID, USERNAME, YACT, USERLEVEL FROM users WITH (NOLOCK) WHERE ID = @id";
+    private const string VekilHedef = "SELECT ID, USERNAME, YACT, USERLEVEL FROM users WHERE ID = @id";
 
     private static readonly Regex CihazBicimi = new(@"^[0-9A-Za-z_\-]{3,64}$", RegexOptions.Compiled);
     private static readonly Regex GsmBicimi = new(@"^[0-9+ ]{0,24}$", RegexOptions.Compiled);

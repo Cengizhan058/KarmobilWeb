@@ -9,7 +9,7 @@ namespace Karmobil.Api.Raporlar;
 /// </summary>
 public sealed class ParkRaporu : IRapor
 {
-    private const string Sorgu = "EXEC reportPosAscP @cihazid = @cihazId, @tarih1 = @t1, @tarih2 = @t2, @uid = @kullaniciId";
+    private const string Sorgu = EskiRaporSql.KonumlarArtanPoi;
 
     public string Kod => "report_park";
     public string Baslik => "Park Raporu";
