@@ -14,6 +14,12 @@ BEGIN
       RAISE NOTICE 'atlandı (tablo ya da id yok): %', t;
       CONTINUE;
     END IF;
+    -- Kimlik yalnız tamsayı kolonda olabilir (bayiler.id numeric aktarılmış; API bayi eklemez).
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'eski' AND table_name = t AND column_name = 'id'
+                   AND data_type IN ('smallint', 'integer', 'bigint')) THEN
+      RAISE NOTICE 'atlandı (id tamsayı değil): %', t;
+      CONTINUE;
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                    WHERE table_schema = 'eski' AND table_name = t AND column_name = 'id' AND is_identity = 'YES') THEN
       EXECUTE format('ALTER TABLE eski.%I ALTER COLUMN id SET NOT NULL', t);
