@@ -119,6 +119,7 @@ LANGUAGE sql STABLE AS $$
   SELECT c.id::bigint FROM eski.groupmembers gm, eski.groups g, eski.clients c
   WHERE gm.groupid = g.id AND c.status = 1 AND c.id = gm.clientid AND g.id IN (SELECT id FROM cte) $$;
 
+-- Süreler eskisi gibi toplanır: saniye / 60.0 MSSQL'de 6 ondalıkta kesilen decimal, toplam float, sonunda MSSQL ROUND.
 -- dbo.rolantiSuresi: kontak açık ve hız < 5 olan, en az 5 dakikalık dönemlerin toplamı (dk, 1 ondalık).
 CREATE OR REPLACE FUNCTION eski.rolantisuresi(cihaz text, t1 timestamp, t2 timestamp) RETURNS float8
 LANGUAGE plpgsql STABLE AS $$
@@ -134,7 +135,7 @@ BEGIN
     END IF;
     IF ((r.kontak = 1 AND hiz > 0 AND eski_hiz = 0) OR r.kontak = 0) AND rs THEN
       rs := false;
-      dk := eski.datediff('second', rh1, r.tarih) / 60.0;
+      dk := trunc(eski.datediff('second', rh1, r.tarih) / 60.0, 6);
       IF dk >= 5 THEN sure := sure + dk; END IF;
     END IF;
     eski_hiz := hiz; eski_kontak := r.kontak;
@@ -156,7 +157,7 @@ BEGIN
     END IF;
     IF hiz = 0 AND eski_hiz > 0 AND rs THEN
       rs := false;
-      sure := sure + eski.datediff('second', rh1, r.tarih) / 60.0;
+      sure := sure + trunc(eski.datediff('second', rh1, r.tarih) / 60.0, 6);
     END IF;
     eski_hiz := hiz;
   END LOOP;
