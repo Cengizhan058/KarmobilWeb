@@ -59,7 +59,7 @@ public static class Sql
                kadranKm(c.CIHAZID) AS KADRAN_KM, gunlukMesafe(c.CIHAZID) AS GUNLUK_KM
         FROM clients c
         WHERE {KullaniciAraclari}
-          AND (@grupId IS NULL OR c.ID IN (SELECT CLIENTID FROM groupmembers WHERE GROUPID = @grupId))
+          AND (@grupId::int IS NULL OR c.ID IN (SELECT CLIENTID FROM groupmembers WHERE GROUPID = @grupId::int))
         ORDER BY c.PLAKA
         """;
 

@@ -15,8 +15,9 @@ public static class IslemEndpoints
 {
     // Nokta grupları
     private const string KatmanEkle = """
-        INSERT INTO layers (USERID, LAYERNAME, ICONID, ICONSIZE, SUBUSERS) OUTPUT INSERTED.ID
+        INSERT INTO layers (USERID, LAYERNAME, ICONID, ICONSIZE, SUBUSERS)
         VALUES (@kullaniciId, @ad, @ikon, @boyut, @paylas)
+        RETURNING ID
         """;
     private const string KatmanGuncelle = """
         UPDATE layers SET LAYERNAME = @ad, ICONID = @ikon, ICONSIZE = @boyut, SUBUSERS = @paylas
@@ -27,13 +28,16 @@ public static class IslemEndpoints
         DELETE FROM layers WHERE ID = @id AND USERID = @kullaniciId;
         """;
 
-    // Noktalar (X = boylam, Y = enlem)
+    // Noktalar (X = boylam, Y = enlem). POINT eskide geography hesaplanan kolondu ("POINT (Y X)" sırasıyla); aynı biçimde
+    // metin olarak yazılır (POI denetimi checkPOI X/Y'yi kullanır).
     private const string NoktaEkle = """
-        INSERT INTO userpoints (LAYERID, TITLE, DIAMETER, X, Y) OUTPUT INSERTED.ID
-        SELECT @katmanId, @baslik, @cap, @x, @y WHERE EXISTS (SELECT 1 FROM layers WHERE ID = @katmanId AND USERID = @kullaniciId)
+        INSERT INTO userpoints (LAYERID, TITLE, DIAMETER, X, Y, POINT, TARIH)
+        SELECT @katmanId::int, @baslik::text, @cap, @x::float8, @y::float8, 'POINT (' || @y::text || ' ' || @x::text || ')', getdate()
+        WHERE EXISTS (SELECT 1 FROM layers WHERE ID = @katmanId::int AND USERID = @kullaniciId)
+        RETURNING ID
         """;
     private const string NoktaGuncelle = """
-        UPDATE userpoints SET TITLE = @baslik, DIAMETER = @cap, X = @x, Y = @y
+        UPDATE userpoints SET TITLE = @baslik, DIAMETER = @cap, X = @x::float8, Y = @y::float8, POINT = 'POINT (' || @y::text || ' ' || @x::text || ')'
         WHERE ID = @id AND LAYERID IN (SELECT ID FROM layers WHERE USERID = @kullaniciId)
         """;
     private const string NoktaSil = """
@@ -42,8 +46,9 @@ public static class IslemEndpoints
 
     // Bölgeler (NOKTALAR: "boylamxenlem_boylamxenlem_", renk '#' olmadan)
     private const string BolgeEkle = """
-        INSERT INTO regions (REGION_NAME, REGION_COLOR, NOKTALAR, USERID) OUTPUT INSERTED.ID
+        INSERT INTO regions (REGION_NAME, REGION_COLOR, NOKTALAR, USERID)
         VALUES (@ad, @renk, @noktalar, @kullaniciId)
+        RETURNING ID
         """;
     private const string BolgeGuncelle = """
         UPDATE regions SET REGION_NAME = @ad, REGION_COLOR = @renk, NOKTALAR = COALESCE(@noktalar, NOKTALAR)
@@ -51,10 +56,11 @@ public static class IslemEndpoints
         """;
     private const string BolgeSil = "DELETE FROM regions WHERE ID = @id AND USERID = @kullaniciId";
 
-    // Rotalar (geography LINESTRING, SRID 4326). Eski sitede yalnızca ad/renk düzenlenebiliyordu.
+    // Rotalar (eskide geography LINESTRING, SRID 4326; aktarımda WKT metni). Eski sitede yalnızca ad/renk düzenlenebiliyordu.
     private const string RotaEkle = """
-        INSERT INTO routes (USERID, TITLE, RENK, [ROUTE]) OUTPUT INSERTED.ID
-        VALUES (@kullaniciId, @ad, @renk, geography::STLineFromText(@wkt, 4326))
+        INSERT INTO routes (USERID, TITLE, RENK, ROUTE)
+        VALUES (@kullaniciId, @ad, @renk, @wkt)
+        RETURNING ID
         """;
     private const string RotaGuncelle = "UPDATE routes SET TITLE = @ad, RENK = @renk WHERE ID = @id AND USERID = @kullaniciId";
     private const string RotaSil = "DELETE FROM routes WHERE ID = @id AND USERID = @kullaniciId";
@@ -137,7 +143,7 @@ public static class IslemEndpoints
             Yaz(h, o, ct, async k =>
             {
                 if (SekilHatasi(i, 2, zorunlu: true) is { } hata) return Hata(hata);
-                var wkt = "LINESTRING(" + string.Join(", ", i.Noktalar!.Select(n => $"{S(n[1])} {S(n[0])}")) + ")";
+                var wkt = "LINESTRING (" + string.Join(", ", i.Noktalar!.Select(n => $"{S(n[1])} {S(n[0])}")) + ")";
                 var id = await db.TekDegerAsync<int>(RotaEkle, new Dictionary<string, object?>
                 {
                     ["kullaniciId"] = k.Id, ["ad"] = i.Ad!.Trim(), ["renk"] = RenkTemizle(i.Renk), ["wkt"] = wkt,

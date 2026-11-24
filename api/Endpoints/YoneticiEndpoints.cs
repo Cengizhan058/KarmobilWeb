@@ -33,9 +33,9 @@ public static class YoneticiEndpoints
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.STATUS, c.GSM, c.IMEINO, c.SERVER2, c.KONTROLTARIH,
                (SELECT COUNT(*) FROM userclients uc WHERE uc.CLIENTID = c.ID) AS KULLANICI
         FROM clients c
-        WHERE (@kullanici IS NULL
-               OR (@kullanici = -9 AND NOT EXISTS (SELECT 1 FROM userclients uc WHERE uc.CLIENTID = c.ID))
-               OR c.ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullanici))
+        WHERE (@kullanici::int IS NULL
+               OR (@kullanici::int = -9 AND NOT EXISTS (SELECT 1 FROM userclients uc WHERE uc.CLIENTID = c.ID))
+               OR c.ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullanici::int))
         ORDER BY c.ID
         """;
 

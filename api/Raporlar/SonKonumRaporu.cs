@@ -25,7 +25,7 @@ public sealed class SonKonumRaporu : IRapor
                filoBul(@kullaniciId, c.ID) AS FILOADI
         FROM clients c, userclients u
         WHERE c.STATUS = 1 AND u.USERID = @kullaniciId AND c.ID = u.CLIENTID
-          AND (@grupId IS NULL OR c.ID IN (SELECT CLIENTID FROM groupmembers WHERE GROUPID = @grupId))
+          AND (@grupId::int IS NULL OR c.ID IN (SELECT CLIENTID FROM groupmembers WHERE GROUPID = @grupId::int))
         ORDER BY c.KONTROLTARIH DESC
         """;
 

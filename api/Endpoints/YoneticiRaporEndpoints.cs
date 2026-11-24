@@ -19,8 +19,8 @@ public static class YoneticiRaporEndpoints
     public sealed record Tanim(string Kod, string Baslik, string Aciklama, Parametre[] Parametreler, Kolon[] Kolonlar, string Sql, int AzamiGun = 0);
 
     // Ana hesabın (GROUPID = 0) firma kodu: aracın sahibi firma.
-    private const string SahipFirma = "(SELECT TOP 1 u.FIRMAKODU FROM users u JOIN userclients uc ON uc.USERID = u.ID WHERE uc.CLIENTID = c.ID AND u.GROUPID = 0 AND u.USERLEVEL <> 'a' ORDER BY u.ID)";
-    private const string Kullanicilar = "STUFF((SELECT ', ' + u.USERNAME FROM users u JOIN userclients uc ON uc.USERID = u.ID WHERE uc.CLIENTID = c.ID ORDER BY u.USERNAME FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, '')";
+    private const string SahipFirma = "(SELECT u.FIRMAKODU FROM users u JOIN userclients uc ON uc.USERID = u.ID WHERE uc.CLIENTID = c.ID AND u.GROUPID = 0 AND u.USERLEVEL <> 'a' ORDER BY u.ID LIMIT 1)";
+    private const string Kullanicilar = "(SELECT string_agg(u.USERNAME, ', ' ORDER BY u.USERNAME) FROM users u JOIN userclients uc ON uc.USERID = u.ID WHERE uc.CLIENTID = c.ID)";
 
     private static readonly Parametre KullaniciParam = new("kullanici", "Kullanıcı", "kullanici");
 
@@ -34,7 +34,7 @@ public static class YoneticiRaporEndpoints
             SELECT c.ID AS id, c.CIHAZID AS cihazId, c.PLAKA AS plaka, c.GSM AS gsm, c.IMEINO AS imei,
                    CASE WHEN c.STATUS = 1 THEN 'Evet' ELSE 'Hayır' END AS abone, c.SERVER2 AS hizmetBitis, {Kullanicilar} AS kullanicilar
             FROM clients c
-            WHERE @kullanici IS NULL OR c.ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullanici)
+            WHERE @kullanici::int IS NULL OR c.ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullanici::int)
             ORDER BY c.ID
             """),
         new("kullanici-gecmisi", "Kullanıcı geçmişi", "Kullanıcıların açtığı sayfalar ve yaptığı işlemler (logs); yeni panelin yönetici işlemleri de burada. En fazla 31 gün, en çok 10.000 satır.",
@@ -42,12 +42,13 @@ public static class YoneticiRaporEndpoints
              new("otomatik", "Kayıtlar", "secim", [new("0", "Otomatik yenilemeler hariç"), new("1", "Tümü")], "0")],
             [new("tarih", "Tarih", "tarih"), new("kullanici", "Kullanıcı"), new("islem", "İşlem"), new("ip", "IP")],
             """
-            SELECT TOP 10000 l.DATE AS tarih, u.USERNAME AS kullanici, l.ACTION AS islem, l.IPNO AS ip
+            SELECT l.DATE AS tarih, u.USERNAME AS kullanici, l.ACTION AS islem, l.IPNO AS ip
             FROM logs l LEFT JOIN users u ON u.ID = l.USERID
-            WHERE l.DATE >= @t1 AND l.DATE < DATEADD(day, 1, @t2) AND (@kullanici IS NULL OR l.USERID = @kullanici)
+            WHERE l.DATE >= @t1::timestamp AND l.DATE < @t2::timestamp + interval '1 day' AND (@kullanici::int IS NULL OR l.USERID = @kullanici::int)
               -- Eski haritanın 5 sn'de bir çağırdığı alarm sorgusu kayıtların %95'inden fazlası.
-              AND (@otomatik = '1' OR l.ACTION NOT LIKE '%/data/[_]raporSonAlarm.asp')
+              AND (@otomatik = '1' OR l.ACTION NOT LIKE '%/data/\_raporSonAlarm.asp')
             ORDER BY l.DATE DESC
+            LIMIT 10000
             """, AzamiGun: 31),
         new("abone-durumu", "Abone durumu", "Abone araçların hizmet bitiş tarihine göre durumu.",
             [new("durum", "Durum", "secim", [new("1", "32 gün içinde bitecek"), new("2", "Süresi geçmiş"), new("3", "Tarihi girilmemiş")], "1")],

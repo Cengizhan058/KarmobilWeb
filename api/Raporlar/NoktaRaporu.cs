@@ -19,8 +19,8 @@ public sealed class NoktaRaporu : IRapor
         FROM layers l
         INNER JOIN userpoints p ON p.LAYERID = l.ID
         WHERE l.USERID = @kullaniciId
-          AND (@katman IS NULL OR l.ID = @katman)
-          AND (@nokta IS NULL OR p.ID = @nokta)
+          AND (@katman::int IS NULL OR l.ID = @katman::int)
+          AND (@nokta::int IS NULL OR p.ID = @nokta::int)
         ORDER BY l.ID, p.ID
         """;
 

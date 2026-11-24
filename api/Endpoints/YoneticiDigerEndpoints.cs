@@ -36,52 +36,29 @@ public static class YoneticiDigerEndpoints
         SELECT ID, KIMLIKID, ADSOYAD, EHLIYETNO, GSMNO, CREATEDATE FROM surucukimlik WHERE USERID = @kullanici ORDER BY ADSOYAD, KIMLIKID
         """;
 
-    private const string KartKaydet = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        IF NOT EXISTS (SELECT 1 FROM users WHERE ID = @kullanici AND USERLEVEL <> 'a') BEGIN ROLLBACK; SELECT 0; RETURN; END
-        IF EXISTS (SELECT 1 FROM surucukimlik WHERE USERID = @kullanici AND KIMLIKID = @kart AND ID <> COALESCE(@id, 0)) BEGIN ROLLBACK; SELECT -1; RETURN; END
-        IF @id IS NULL
-        BEGIN
-            INSERT INTO surucukimlik (KIMLIKID, ADSOYAD, EHLIYETNO, GSMNO, USERID) VALUES (@kart, @ad, @ehliyet, @gsm, @kullanici);
-            SET @id = SCOPE_IDENTITY();
-        END
-        ELSE
-        BEGIN
-            UPDATE surucukimlik SET KIMLIKID = @kart, ADSOYAD = @ad, EHLIYETNO = @ehliyet, GSMNO = @gsm WHERE ID = @id AND USERID = @kullanici;
-            IF @@ROWCOUNT = 0 BEGIN ROLLBACK; SELECT 0; RETURN; END
-        END
-        {LogSql}
-        COMMIT;
-        SELECT @id;
+    // Kart kaydı tek işlemde (KartYaz): kullanıcı yönetici olmamalı, aynı kullanıcıda aynı kart no olmamalı.
+    private const string KartKullanicisi = "SELECT 1 FROM users WHERE ID = @kullanici AND USERLEVEL <> 'a'";
+    private const string KartVar = "SELECT 1 FROM surucukimlik WHERE USERID = @kullanici AND KIMLIKID = @kart AND ID <> COALESCE(@id::int, 0) LIMIT 1";
+    private const string KartEkle = """
+        INSERT INTO surucukimlik (KIMLIKID, ADSOYAD, EHLIYETNO, GSMNO, USERID) VALUES (@kart, @ad, @ehliyet, @gsm, @kullanici) RETURNING ID
+        """;
+    private const string KartGuncelle = """
+        UPDATE surucukimlik SET KIMLIKID = @kart, ADSOYAD = @ad, EHLIYETNO = @ehliyet, GSMNO = @gsm WHERE ID = @id AND USERID = @kullanici
         """;
 
-    private const string KartSil = $"""
-        DELETE FROM surucukimlik WHERE ID = @id;
-        IF @@ROWCOUNT = 1 BEGIN {LogSql} SELECT 1; END ELSE SELECT 0;
-        """;
+    private const string KartSil = "DELETE FROM surucukimlik WHERE ID = @id";
 
-    private const string BorcYaz = $"""
-        UPDATE firmalar SET BORC = @borc, ACIKLAMA = @aciklama, BORCDATE = GETDATE() WHERE ID = @id;
-        IF @@ROWCOUNT = 1 BEGIN {LogSql} SELECT 1; END ELSE SELECT 0;
-        """;
+    private const string BorcYaz = "UPDATE firmalar SET BORC = @borc, ACIKLAMA = @aciklama, BORCDATE = GETDATE() WHERE ID = @id";
 
-    private const string MesajGonder = $"""
+    private const string MesajGonder = """
         INSERT INTO mesajlar (KIMDEN, KIME, BASLIK, MESAJ, TARIH, DURUM)
         SELECT @kullaniciId, ID, @baslik, @mesaj, GETDATE(), 0 FROM users
-        WHERE USERLEVEL <> 'a' AND ((@herkes = 1 AND YACT = 1) OR (@herkes = 0 AND ID = @kime));
-        DECLARE @adet int = @@ROWCOUNT;
-        SET @log = @log + CAST(@adet AS varchar(12)) + ' kisi';
-        {LogSql}
-        SELECT @adet;
+        WHERE USERLEVEL <> 'a' AND ((@herkes = 1 AND YACT = 1) OR (@herkes = 0 AND ID = @kime))
         """;
 
     private const string Yoneticiler = "SELECT ID, USERNAME, ADMINRIGHTS, ACTIONDATE FROM users WHERE USERLEVEL = 'a' ORDER BY USERNAME";
 
-    private const string YetkiYaz = $"""
-        UPDATE users SET ADMINRIGHTS = @yetkiler WHERE ID = @id AND USERLEVEL = 'a';
-        IF @@ROWCOUNT = 1 BEGIN {LogSql} SELECT 1; END ELSE SELECT 0;
-        """;
+    private const string YetkiYaz = "UPDATE users SET ADMINRIGHTS = @yetkiler WHERE ID = @id AND USERLEVEL = 'a'";
 
     public static void MapYoneticiDiger(this IEndpointRouteBuilder app)
     {
@@ -102,7 +79,7 @@ public static class YoneticiDigerEndpoints
         g.MapPost("/kartlar", (KartIstegi i, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => YoneticiEndpoints.Yetkili(h, o, ct, "RF", k => KartYaz(null, i, k, h, db, ct)));
         g.MapPut("/kartlar/{id:int}", (int id, KartIstegi i, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => YoneticiEndpoints.Yetkili(h, o, ct, "RF", k => KartYaz(id, i, k, h, db, ct)));
         g.MapDelete("/kartlar/{id:int}", (int id, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => YoneticiEndpoints.Yetkili(h, o, ct, "RF", async k =>
-            await db.TekDegerAsync<int>(KartSil, Log(k, h, $"/yonetici/kartlar/{id} sil", new() { ["id"] = id }), ct) == 1
+            await YoneticiEndpoints.LogluAsync(db, KartSil, Log(k, h, $"/yonetici/kartlar/{id} sil", new() { ["id"] = id }), ct) == 1
                 ? Results.Ok(new { mesaj = "Kart silindi." }) : Results.NotFound(new { error = "Kart bulunamadı." })));
 
         // ---- Firma borcu ----
@@ -110,7 +87,7 @@ public static class YoneticiDigerEndpoints
         {
             if (i.Borc < 0 || i.Borc > 100_000_000) return Hata("Borç tutarı geçersiz.");
             var p = Log(k, h, $"/yonetici/firmalar/{id} borc {i.Borc}", new() { ["id"] = id, ["borc"] = i.Borc, ["aciklama"] = Kirp(i.Aciklama, 250) });
-            return await db.TekDegerAsync<int>(BorcYaz, p, ct) == 1
+            return await YoneticiEndpoints.LogluAsync(db, BorcYaz, p, ct) == 1
                 ? Results.Ok(new { mesaj = "Firma borcu kaydedildi." }) : Results.NotFound(new { error = "Firma bulunamadı." });
         }));
 
@@ -125,7 +102,13 @@ public static class YoneticiDigerEndpoints
             {
                 ["herkes"] = i.Herkese ? 1 : 0, ["kime"] = i.Kime ?? 0, ["baslik"] = baslik, ["mesaj"] = mesaj,
             });
-            var adet = await db.TekDegerAsync<int>(MesajGonder, p, ct);
+            var adet = await db.IslemAsync(async t =>
+            {
+                var n = await t.CalistirAsync(MesajGonder, p);
+                p["log"] = $"{p["log"]}{n} kisi";
+                await t.CalistirAsync(LogSql, p);
+                return n;
+            }, ct);
             return adet > 0 ? Results.Ok(new { mesaj = $"Mesaj {adet} kullanıcıya gönderildi." }) : Hata("Alıcı bulunamadı.");
         }));
 
@@ -150,7 +133,7 @@ public static class YoneticiDigerEndpoints
             if (id == k.Id && !yetkiler.Contains("YY")) return Hata("Kendi hesabınızdan yönetici yetkileri iznini kaldıramazsınız.");
             var metin = yetkiler.Count > 0 ? string.Join(",", YetkiKodlari.Select(y => y.Kod).Where(yetkiler.Contains)) : "-";
             var p = Log(k, h, $"/yonetici/yetkiler/{id} {metin}", new() { ["id"] = id, ["yetkiler"] = metin });
-            return await db.TekDegerAsync<int>(YetkiYaz, p, ct) == 1
+            return await YoneticiEndpoints.LogluAsync(db, YetkiYaz, p, ct) == 1
                 ? Results.Ok(new { mesaj = "Yönetici yetkileri kaydedildi." }) : Results.NotFound(new { error = "Yönetici bulunamadı." });
         }));
     }
@@ -164,7 +147,16 @@ public static class YoneticiDigerEndpoints
             ["id"] = id, ["kullanici"] = i.KullaniciId, ["kart"] = kart,
             ["ad"] = Bos(Kirp(i.AdSoyad, 120)), ["ehliyet"] = Bos(Kirp(i.EhliyetNo, 120)), ["gsm"] = Bos(Kirp(i.GsmNo, 30)),
         });
-        return await db.TekDegerAsync<int>(KartKaydet, p, ct) switch
+        var sonuc = await db.IslemAsync(async t =>
+        {
+            if (await t.TekDegerAsync<int?>(KartKullanicisi, p) is null) return 0;
+            if (await t.TekDegerAsync<int?>(KartVar, p) is not null) return -1;
+            if (id is null) p["id"] = await t.TekDegerAsync<int>(KartEkle, p);
+            else if (await t.CalistirAsync(KartGuncelle, p) == 0) { t.GeriAl(); return 0; }
+            await t.CalistirAsync(LogSql, p);
+            return Convert.ToInt32(p["id"], System.Globalization.CultureInfo.InvariantCulture);
+        }, ct);
+        return sonuc switch
         {
             -1 => Hata("Bu kart numarası bu kullanıcıda kayıtlı."),
             0 => Results.NotFound(new { error = "Kullanıcı ya da kart bulunamadı." }),

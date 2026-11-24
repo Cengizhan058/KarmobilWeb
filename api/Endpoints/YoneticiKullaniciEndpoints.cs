@@ -46,36 +46,26 @@ public static class YoneticiKullaniciEndpoints
         """;
 
     private const string KullaniciAraclari = "SELECT CLIENTID FROM userclients WHERE USERID = @id";
-    private const string AdVarMi = "SELECT COUNT(*) FROM users WHERE USERNAME = @ad AND ID <> COALESCE(@id, 0)";
+    // Kullanıcı adı büyük/küçük harf duyarsız benzersiz (eski MSSQL harmanlaması; giriş de öyle eşleşir).
+    private const string AdVarMi = "SELECT COUNT(*) FROM users WHERE lower(USERNAME) = lower(@ad) AND ID <> COALESCE(@id::int, 0)";
     private const string FirmaVarMi = "SELECT COUNT(*) FROM firmalar WHERE FIRMAKODU = @firma";
 
     private const string LogSql = "INSERT INTO logs (USERID, ACTION, DATE, IPNO) VALUES (@kullaniciId, @log, GETDATE(), @ip);";
 
     // Ortak alanlar. SMS kredisi 10'u geçince "kredi bitti" maili bayrağı (BMAIL) sıfırlanır (eskisi gibi).
-    private const string KullaniciEkle = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @hedef int;
+    // Ekle / güncelle / sil tek işlemde (KullaniciYazAsync, KullaniciSilAsync); araç ataması ve işlem günlüğü dahil.
+    private const string KullaniciEkle = """
         INSERT INTO users (USERNAME, PASSWORD, USERLEVEL, GROUPID, FIRMAKODU, YACT, USERLIMIT, SMSKREDI, GORUNUM,
                            EMAIL, EMAIL1, EMAIL2, EMAIL3, GSM, GSM1, GSM2, GSM3, YW, YC, YG, YA, YP, YR, YMLT, EPOSTAONAY, WEBSERVIS)
         VALUES (@ad, @sifre, 'g', 0, @firma, @aktif, @limit, @kredi, @etiket,
-                @epB, @ep1, @ep2, @ep3, @gsmB, @gsm1, @gsm2, @gsm3, @yw, @yc, @yg, @ya, @yp, @yr, @ymlt, @epOnay, @ws);
-        SET @hedef = SCOPE_IDENTITY();
-        INSERT INTO logincheck (USERNAME, IPADDR) VALUES (@ad, LEFT(@ip, 32));
-        /*ARACLAR*/
-        SET @log = @log + CAST(@hedef AS varchar(12));
-        {LogSql}
-        COMMIT;
-        SELECT @hedef;
+                @epB, @ep1, @ep2, @ep3, @gsmB, @gsm1, @gsm2, @gsm3, @yw, @yc, @yg, @ya, @yp, @yr, @ymlt, @epOnay, @ws)
+        RETURNING ID
         """;
+    private const string GirisKaydiEkle = "INSERT INTO logincheck (USERNAME, IPADDR) VALUES (@ad, LEFT(@ip, 32))";
 
-    private const string KullaniciGuncelle = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @hedef int = @id;
-        DECLARE @eskiAd nvarchar(300) = (SELECT USERNAME FROM users WHERE ID = @id AND USERLEVEL <> 'a');
-        IF @eskiAd IS NULL BEGIN ROLLBACK; SELECT 0; RETURN; END
-        UPDATE users SET USERNAME = @ad, PASSWORD = CASE WHEN @sifre IS NULL THEN PASSWORD ELSE @sifre END,
+    private const string KullaniciAdi = "SELECT USERNAME FROM users WHERE ID = @id AND USERLEVEL <> 'a'";
+    private const string KullaniciGuncelle = """
+        UPDATE users SET USERNAME = @ad, PASSWORD = COALESCE(@sifre, PASSWORD),
                FIRMAKODU = @firma, YACT = @aktif, USERLIMIT = @limit, SMSKREDI = @kredi, GORUNUM = @etiket,
                BMAIL = CASE WHEN @kredi > 10 THEN '0' ELSE BMAIL END,
                EMAIL = @epB, EMAIL1 = @ep1, EMAIL2 = @ep2, EMAIL3 = @ep3, GSM = @gsmB, GSM1 = @gsm1, GSM2 = @gsm2, GSM3 = @gsm3,
@@ -83,29 +73,17 @@ public static class YoneticiKullaniciEndpoints
                WEBSERVIS = CASE WHEN @wsYetki = 1 THEN @ws ELSE WEBSERVIS END
         WHERE ID = @id;
         UPDATE logincheck SET USERNAME = @ad WHERE USERNAME = @eskiAd AND @eskiAd <> @ad;
-        /*ARACLAR*/
-        {LogSql}
-        COMMIT;
-        SELECT 1;
         """;
 
     // Alt kullanıcısı olan ana hesap silinmez (-1). Grupları ve grup üyelikleri, araç atamaları, gelen mesajları ve logincheck satırı da silinir.
-    private const string KullaniciSil = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @ad nvarchar(300) = (SELECT USERNAME FROM users WHERE ID = @id AND USERLEVEL <> 'a');
-        IF @ad IS NULL BEGIN ROLLBACK; SELECT 0; RETURN; END
-        IF EXISTS (SELECT 1 FROM users WHERE GROUPID = @id) BEGIN ROLLBACK; SELECT -1; RETURN; END
+    private const string AltKullaniciVar = "SELECT 1 FROM users WHERE GROUPID = @id LIMIT 1";
+    private const string KullaniciSil = """
         DELETE FROM groupmembers WHERE GROUPID IN (SELECT ID FROM groups WHERE USERID = @id);
         DELETE FROM groups WHERE USERID = @id;
         DELETE FROM userclients WHERE USERID = @id;
         DELETE FROM logincheck WHERE USERNAME = @ad;
         DELETE FROM mesajlar WHERE KIME = @id;
         DELETE FROM users WHERE ID = @id;
-        SET @log = @log + ' ' + @ad;
-        {LogSql}
-        COMMIT;
-        SELECT 1;
         """;
 
     private const string AracAtaSql = """
@@ -127,47 +105,23 @@ public static class YoneticiKullaniciEndpoints
 
     private const string FirmaKullanicilari = "SELECT ID, USERNAME, YACT FROM users WHERE FIRMAKODU = @firma ORDER BY USERNAME";
 
-    private const string FirmaEkle = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        IF EXISTS (SELECT 1 FROM firmalar WHERE FIRMAKODU = @firma) BEGIN ROLLBACK; SELECT -1; RETURN; END
+    private const string FirmaEkle = """
         INSERT INTO firmalar (FIRMAKODU, UNVAN, ADRES, SEHIR, TEL, FAX, YETKILI, VERGINO, EMAIL, WEBADRES, ACIKLAMA, STATUS, BID, YUID, BORC)
-        VALUES (@firma, @unvan, @adres, @sehir, @tel, @fax, @yetkili, @vergi, @eposta, @web, @aciklama, @aktif, CASE WHEN @baYetki = 1 THEN @bayi ELSE '0' END, 0, 0);
-        DECLARE @hedef int = SCOPE_IDENTITY();
-        SET @log = @log + CAST(@hedef AS varchar(12));
-        {LogSql}
-        COMMIT;
-        SELECT @hedef;
+        VALUES (@firma, @unvan, @adres, @sehir, @tel, @fax, @yetkili, @vergi, @eposta, @web, @aciklama, @aktif, CASE WHEN @baYetki = 1 THEN @bayi ELSE '0' END, 0, 0)
+        RETURNING ID
         """;
 
-    private const string FirmaGuncelle = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @kod nvarchar(90), @eskiDurum int;
-        SELECT @kod = FIRMAKODU, @eskiDurum = STATUS FROM firmalar WHERE ID = @id;
-        IF @kod IS NULL BEGIN ROLLBACK; SELECT 0; RETURN; END
+    private const string FirmaDurumu = "SELECT FIRMAKODU, STATUS FROM firmalar WHERE ID = @id";
+    private const string FirmaGuncelle = """
         UPDATE firmalar SET UNVAN = @unvan, ADRES = @adres, SEHIR = @sehir, TEL = @tel, FAX = @fax, YETKILI = @yetkili, VERGINO = @vergi,
                EMAIL = @eposta, WEBADRES = @web, ACIKLAMA = @aciklama, STATUS = @aktif,
                BID = CASE WHEN @baYetki = 1 THEN @bayi ELSE BID END
-        WHERE ID = @id;
-        IF @eskiDurum <> @aktif UPDATE users SET YACT = @aktif WHERE FIRMAKODU = @kod AND USERLEVEL <> 'a';
-        {LogSql}
-        COMMIT;
-        SELECT 1;
+        WHERE ID = @id
         """;
+    private const string FirmaKullanicilariniYaz = "UPDATE users SET YACT = @aktif WHERE FIRMAKODU = @kod AND USERLEVEL <> 'a'";
 
-    private const string FirmaSil = $"""
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @kod nvarchar(90) = (SELECT FIRMAKODU FROM firmalar WHERE ID = @id);
-        IF @kod IS NULL BEGIN ROLLBACK; SELECT 0; RETURN; END
-        IF EXISTS (SELECT 1 FROM users WHERE FIRMAKODU = @kod) BEGIN ROLLBACK; SELECT -1; RETURN; END
-        DELETE FROM firmalar WHERE ID = @id;
-        SET @log = @log + ' ' + @kod;
-        {LogSql}
-        COMMIT;
-        SELECT 1;
-        """;
+    private const string FirmaKullaniciVar = "SELECT 1 FROM users WHERE FIRMAKODU = @kod LIMIT 1";
+    private const string FirmaSil = "DELETE FROM firmalar WHERE ID = @id";
 
     private static readonly Regex AdBicimi = new(@"^\S{3,150}$", RegexOptions.Compiled);
     private static readonly Regex KodBicimi = new(@"^[\p{L}0-9_\-\.]{2,45}$", RegexOptions.Compiled);
@@ -223,7 +177,16 @@ public static class YoneticiKullaniciEndpoints
             var (p, hata) = await KullaniciHazirla(k, h, null, istek, db, ct);
             if (hata is not null) return hata;
             p["log"] = $"{k.KullaniciAdi} --> /yonetici/kullanicilar ekle ";
-            var id = await db.TekDegerAsync<int>(KullaniciEkle.Replace("/*ARACLAR*/", AracSql(k, p, istek.Araclar, yeni: true)), p, ct);
+            var aracSql = AracSql(k, p, istek.Araclar, yeni: true);
+            var id = await db.IslemAsync(async t =>
+            {
+                p["hedef"] = await t.TekDegerAsync<int>(KullaniciEkle, p);
+                await t.CalistirAsync(GirisKaydiEkle, p);
+                if (aracSql.Length > 0) await t.CalistirAsync(aracSql, p);
+                p["log"] = $"{p["log"]}{p["hedef"]}";
+                await t.CalistirAsync(LogSql, p);
+                return (int)p["hedef"]!;
+            }, ct);
             return Results.Ok(new { id, mesaj = "Yeni kullanıcı oluşturuldu." });
         }));
 
@@ -232,12 +195,33 @@ public static class YoneticiKullaniciEndpoints
             var (p, hata) = await KullaniciHazirla(k, h, id, istek, db, ct);
             if (hata is not null) return hata;
             p["log"] = $"{k.KullaniciAdi} --> /yonetici/kullanicilar/{id} guncelle";
-            return await db.TekDegerAsync<int>(KullaniciGuncelle.Replace("/*ARACLAR*/", AracSql(k, p, istek.Araclar, yeni: false)), p, ct) == 1
+            var aracSql = AracSql(k, p, istek.Araclar, yeni: false);
+            p["hedef"] = id;
+            var tamam = await db.IslemAsync(async t =>
+            {
+                if (await t.TekDegerAsync<string>(KullaniciAdi, p) is not { } eskiAd) return 0;
+                p["eskiAd"] = eskiAd;
+                await t.CalistirAsync(KullaniciGuncelle, p);
+                if (aracSql.Length > 0) await t.CalistirAsync(aracSql, p);
+                await t.CalistirAsync(LogSql, p);
+                return 1;
+            }, ct);
+            return tamam == 1
                 ? Results.Ok(new { id, mesaj = "Kullanıcı bilgileri güncellendi." }) : Results.NotFound(new { error = "Kullanıcı bulunamadı." });
         }));
 
         g.MapDelete("/kullanicilar/{id:int}", (int id, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => Yetkili(h, o, ct, "HS", async k =>
-            await db.TekDegerAsync<int>(KullaniciSil, Log(k, h, id, $"/yonetici/kullanicilar/{id} sil"), ct) switch
+            await db.IslemAsync(async t =>
+            {
+                var p = Log(k, h, id, $"/yonetici/kullanicilar/{id} sil");
+                if (await t.TekDegerAsync<string>(KullaniciAdi, p) is not { } ad) return 0;
+                if (await t.TekDegerAsync<int?>(AltKullaniciVar, p) is not null) return -1;
+                p["ad"] = ad;
+                await t.CalistirAsync(KullaniciSil, p);
+                p["log"] = $"{p["log"]} {ad}";
+                await t.CalistirAsync(LogSql, p);
+                return 1;
+            }, ct) switch
             {
                 1 => Results.Ok(new { mesaj = "Kullanıcı silindi." }),
                 -1 => Hata("Bu hesabın alt kullanıcıları var; önce onları silin."),
@@ -290,7 +274,14 @@ public static class YoneticiKullaniciEndpoints
             if (hata is not null) return hata;
             p["firma"] = kod;
             p["log"] = $"{k.KullaniciAdi} --> /yonetici/firmalar ekle ";
-            var id = await db.TekDegerAsync<int>(FirmaEkle, p, ct);
+            var id = await db.IslemAsync(async t =>
+            {
+                if (await t.TekDegerAsync<int>(FirmaVarMi, p) > 0) return -1;
+                var yeni = await t.TekDegerAsync<int>(FirmaEkle, p);
+                p["log"] = $"{p["log"]}{yeni}";
+                await t.CalistirAsync(LogSql, p);
+                return yeni;
+            }, ct);
             return id == -1 ? Hata("Bu firma kodu kullanılıyor.") : Results.Ok(new { id, mesaj = "Yeni firma kaydedildi." });
         }));
 
@@ -299,12 +290,31 @@ public static class YoneticiKullaniciEndpoints
             var (p, hata) = FirmaHazirla(k, h, id, istek);
             if (hata is not null) return hata;
             p["log"] = $"{k.KullaniciAdi} --> /yonetici/firmalar/{id} guncelle";
-            return await db.TekDegerAsync<int>(FirmaGuncelle, p, ct) == 1
+            var tamam = await db.IslemAsync(async t =>
+            {
+                if (await t.TekSatirAsync(FirmaDurumu, p) is not { } f) return 0;
+                p["kod"] = f["FIRMAKODU"];
+                await t.CalistirAsync(FirmaGuncelle, p);
+                if (Convert.ToInt64(f["STATUS"] ?? 0L) != Convert.ToInt64(p["aktif"])) await t.CalistirAsync(FirmaKullanicilariniYaz, p);
+                await t.CalistirAsync(LogSql, p);
+                return 1;
+            }, ct);
+            return tamam == 1
                 ? Results.Ok(new { id, mesaj = "Firma bilgileri güncellendi." }) : Results.NotFound(new { error = "Firma bulunamadı." });
         }));
 
         g.MapDelete("/firmalar/{id:int}", (int id, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => Yetkili(h, o, ct, "FS", async k =>
-            await db.TekDegerAsync<int>(FirmaSil, Log(k, h, id, $"/yonetici/firmalar/{id} sil"), ct) switch
+            await db.IslemAsync(async t =>
+            {
+                var p = Log(k, h, id, $"/yonetici/firmalar/{id} sil");
+                if (await t.TekDegerAsync<string>("SELECT FIRMAKODU FROM firmalar WHERE ID = @id", p) is not { } kod) return 0;
+                p["kod"] = kod;
+                if (await t.TekDegerAsync<int?>(FirmaKullaniciVar, p) is not null) return -1;
+                await t.CalistirAsync(FirmaSil, p);
+                p["log"] = $"{p["log"]} {kod}";
+                await t.CalistirAsync(LogSql, p);
+                return 1;
+            }, ct) switch
             {
                 1 => Results.Ok(new { mesaj = "Firma silindi." }),
                 -1 => Hata("Bu firmaya bağlı kullanıcılar var; önce kullanıcıları silin ya da başka firmaya taşıyın."),
