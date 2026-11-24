@@ -13,7 +13,8 @@ namespace Karmobil.Api.Endpoints;
 ///     pil sıfırlama alınmadı (pil/şarj özelliği kullanılmıyor).
 ///   Akıllı motor blokaj (smart_block, _getSmartBlock.asp, _prcSmartBlock.asp): motorbloke tablosunda haftalık saat planı.
 ///     Yetki: users.AKILLIBLOKE.
-///   Motor blokaj (bilgi panelindeki düğme, _prcBloke.asp): cihazkomut 'CIKIS4 AC' / 'CIKIS4 KAPAT' + trcRequest.
+///   Motor blokaj (bilgi panelindeki düğme, _prcBloke.asp): cihazkomut 'CIKIS4 AC' / 'CIKIS4 KAPAT'. Eski trcRequest yalnız
+///   Traccar'a bağlı cihazlara gönderiyordu (gateway.tc_devices); o veritabanı yoktu, çağrı hiçbir şey yapmıyordu, alınmadı.
 ///     Yalnız blokaj donanımı olan araçta (clients.MOTOR 0 / 1).
 /// </summary>
 public static partial class CihazEndpoints
@@ -45,11 +46,10 @@ public static partial class CihazEndpoints
         FROM cihazkomut WHERE CIHAZID = @cihazId AND KOMUT IN ('PZ', 'PD', 'PM', 'PH')
         """;
 
+    // Seçilen araçlardan kullanıcınınkiler _a geçici tablosuna (işlem sonunda silinir).
     private const string AracTablosu = """
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @a TABLE (CIHAZID nvarchar(64) PRIMARY KEY, ID int);
-        INSERT @a SELECT c.CIHAZID, MIN(c.ID) FROM clients c
+        CREATE TEMP TABLE _a ON COMMIT DROP AS
+          SELECT c.CIHAZID, MIN(c.ID) AS ID FROM clients c
           JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
           WHERE c.STATUS = 1 AND c.ID IN ({0}) GROUP BY c.CIHAZID;
 
@@ -57,40 +57,40 @@ public static partial class CihazEndpoints
 
     // Eski setData: varsa güncellenir, yoksa eklenir; STATUS 0 = gönderilecek. {0}: parametre öneki.
     private const string ProgramYaz = """
-        UPDATE x SET UID = @kullaniciId, TARIH = CURRENT_TIMESTAMP, STR1 = '-', STR2 = '-',
+        UPDATE cihazkomut x SET UID = @kullaniciId, TARIH = getdate(), STR1 = '-', STR2 = '-',
                NUM1 = @{0}n1, NUM2 = @{0}n2, NUM3 = @{0}n3, NUM4 = @{0}n4, STATUS = 0
-          FROM cihazkomut x JOIN @a a ON a.CIHAZID = x.CIHAZID WHERE x.KOMUT = @{0}k;
-        INSERT cihazkomut (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS, UID)
-          SELECT a.CIHAZID, @{0}k, '-', '-', @{0}n1, @{0}n2, @{0}n3, @{0}n4, 0, @kullaniciId FROM @a a
+          FROM _a a WHERE a.CIHAZID = x.CIHAZID AND x.KOMUT = @{0}k;
+        INSERT INTO cihazkomut (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS, UID, TARIH)
+          SELECT a.CIHAZID, @{0}k, '-', '-', @{0}n1, @{0}n2, @{0}n3, @{0}n4, 0, @kullaniciId, getdate() FROM _a a
           WHERE NOT EXISTS (SELECT 1 FROM cihazkomut x WHERE x.CIHAZID = a.CIHAZID AND x.KOMUT = @{0}k);
 
         """;
 
     private const string BlokajOku = """
-        SELECT TOP 1 m.M1_1, m.M1_2, m.M2_1, m.M2_2, m.M3_1, m.M3_2, m.M4_1, m.M4_2, m.M5_1, m.M5_2, m.M6_1, m.M6_2, m.M7_1, m.M7_2
+        SELECT m.M1_1, m.M1_2, m.M2_1, m.M2_2, m.M3_1, m.M3_2, m.M4_1, m.M4_2, m.M5_1, m.M5_2, m.M6_1, m.M6_2, m.M7_1, m.M7_2
         FROM motorbloke m
         JOIN userclients u ON u.CLIENTID = m.CLIENTID AND u.USERID = @kullaniciId
         WHERE m.CLIENTID = @aracId
+        LIMIT 1
         """;
 
     private const string BlokajYaz = """
-        DELETE m FROM motorbloke m WHERE m.CLIENTID IN (SELECT ID FROM @a);
-        INSERT motorbloke (CLIENTID, M1_1, M1_2, M2_1, M2_2, M3_1, M3_2, M4_1, M4_2, M5_1, M5_2, M6_1, M6_2, M7_1, M7_2)
-          SELECT a.ID, @m1_1, @m1_2, @m2_1, @m2_2, @m3_1, @m3_2, @m4_1, @m4_2, @m5_1, @m5_2, @m6_1, @m6_2, @m7_1, @m7_2 FROM @a a;
+        DELETE FROM motorbloke m WHERE m.CLIENTID IN (SELECT ID FROM _a);
+        INSERT INTO motorbloke (CLIENTID, M1_1, M1_2, M2_1, M2_2, M3_1, M3_2, M4_1, M4_2, M5_1, M5_2, M6_1, M6_2, M7_1, M7_2)
+          SELECT a.ID, @m1_1, @m1_2, @m2_1, @m2_2, @m3_1, @m3_2, @m4_1, @m4_2, @m5_1, @m5_2, @m6_1, @m6_2, @m7_1, @m7_2 FROM _a a;
 
         """;
 
-    private const string Son = "COMMIT; SELECT COUNT(*) FROM @a;";
+    private const string Son = "SELECT COUNT(*) FROM _a";
 
-    // Eski _prcBloke.asp ile aynı: tek CIKIS4 satırı güncellenir ya da eklenir, ardından trcRequest komutu gönderir ve clients.MOTOR'u günceller.
-    private const string MotorKomutu = """
-        IF EXISTS (SELECT 1 FROM cihazkomut WHERE CIHAZID = @cihazId AND KOMUT IN ('CIKIS4 AC', 'CIKIS4 KAPAT'))
-            UPDATE cihazkomut SET UID = @kullaniciId, TARIH = GETDATE(), KOMUT = @komut, STATUS = 0
-            WHERE CIHAZID = @cihazId AND KOMUT IN ('CIKIS4 AC', 'CIKIS4 KAPAT');
-        ELSE
-            INSERT INTO cihazkomut (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS, TARIH, UID)
-            VALUES (@cihazId, @komut, '-', '-', 0, 0, 0, 0, 0, GETDATE(), @kullaniciId);
-        EXEC trcRequest @cihazId, @komut;
+    // Eski _prcBloke.asp ile aynı: tek CIKIS4 satırı güncellenir ya da eklenir (gateway STATUS 0 olanı cihaza gönderir).
+    private const string MotorKomutuGuncelle = """
+        UPDATE cihazkomut SET UID = @kullaniciId, TARIH = getdate(), KOMUT = @komut, STATUS = 0
+        WHERE CIHAZID = @cihazId AND KOMUT IN ('CIKIS4 AC', 'CIKIS4 KAPAT')
+        """;
+    private const string MotorKomutuEkle = """
+        INSERT INTO cihazkomut (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS, TARIH, UID)
+        VALUES (@cihazId, @komut, '-', '-', 0, 0, 0, 0, 0, getdate(), @kullaniciId)
         """;
 
     [GeneratedRegex(@"^([01]\d|2[0-3]):[0-5]\d$")]
@@ -146,7 +146,7 @@ public static partial class CihazEndpoints
                 };
                 sql += string.Format(CultureInfo.InvariantCulture, ProgramYaz, on);
             }
-            var adet = await db.TekDegerAsync<int>(sql + Son, p, ct);
+            var adet = await db.IslemAsync(async t => { await t.CalistirAsync(sql, p); return await t.TekDegerAsync<int>(Son, p); }, ct);
             return adet == 0 ? Results.NotFound(new { error = "Araç bulunamadı." }) : Results.Ok(new { mesaj = $"Ayarlar cihazlara gönderildi ({adet} araç)." });
         }));
 
@@ -174,7 +174,7 @@ public static partial class CihazEndpoints
                 p[$"m{gun}_1"] = bas;
                 p[$"m{gun}_2"] = bit;
             }
-            var adet = await db.TekDegerAsync<int>(sql + BlokajYaz + Son, p, ct);
+            var adet = await db.IslemAsync(async t => { await t.CalistirAsync(sql + BlokajYaz, p); return await t.TekDegerAsync<int>(Son, p); }, ct);
             return adet == 0 ? Results.NotFound(new { error = "Araç bulunamadı." }) : Results.Ok(new { mesaj = $"Motor blokaj ayarları kaydedildi ({adet} araç)." });
         }));
 
@@ -183,15 +183,16 @@ public static partial class CihazEndpoints
             var arac = await db.TekSatirAsync(Sahip, Arac(k, id), ct);
             if (arac is null) return Results.NotFound(new { error = "Araç bulunamadı." });
             if ((arac["MOTOR"]?.ToString() ?? "").Trim() is not ("0" or "1")) return Hata("Bu araçta motor blokajı yok.");
-            await db.CalistirAsync(MotorKomutu, new Dictionary<string, object?>
+            var mp = new Dictionary<string, object?>
             {
                 ["kullaniciId"] = k.Id, ["cihazId"] = arac["CIHAZID"], ["komut"] = i.Kilitle ? "CIKIS4 AC" : "CIKIS4 KAPAT",
-            }, ct);
+            };
+            await db.IslemAsync(async t => await t.CalistirAsync(MotorKomutuGuncelle, mp) > 0 || await t.CalistirAsync(MotorKomutuEkle, mp) > 0, ct);
             return Results.Ok(new { mesaj = i.Kilitle ? "Motor kilitleme komutu cihaza gönderildi." : "Motor açma komutu cihaza gönderildi." });
         })).RequireAuthorization();
     }
 
-    /// <summary>Seçilen araçlardan kullanıcınınkileri @a tablosuna alan işlem başı.</summary>
+    /// <summary>Seçilen araçlardan kullanıcınınkileri _a geçici tablosuna alan işlem başı.</summary>
     private static (Dictionary<string, object?> P, string Sql, IResult? Hata) AracBasi(OturumKullanici k, int[]? araclar)
     {
         var liste = (araclar ?? []).Where(x => x > 0).Distinct().ToArray();

@@ -30,51 +30,34 @@ public static class AltKullaniciEndpoints
         WHERE uc.USERID = @id
         """;
 
-    private const string AdVarMi = "SELECT COUNT(*) FROM users WHERE USERNAME = @ad AND ID <> @id";
+    // Kullanıcı adı büyük/küçük harf duyarsız benzersiz (eski MSSQL harmanlaması; giriş de öyle eşleşir).
+    private const string AdVarMi = "SELECT COUNT(*) FROM users WHERE lower(USERNAME) = lower(@ad) AND ID <> @id";
     private const string AltSayisi = "SELECT COUNT(*) FROM users WHERE GROUPID = @kullaniciId";
 
     // Araç atama: yalnız ana kullanıcının araçları (eskide denetim yoktu). @hedef alt kullanıcı, {0} araç parametreleri.
     private const string AraclariYaz = """
         DELETE FROM userclients WHERE USERID = @hedef;
-        INSERT userclients (USERID, CLIENTID)
-          SELECT DISTINCT @hedef, uc.CLIENTID FROM userclients uc
+        INSERT INTO userclients (USERID, CLIENTID)
+          SELECT DISTINCT @hedef::int, uc.CLIENTID FROM userclients uc
           WHERE uc.USERID = @kullaniciId AND uc.CLIENTID IN ({0});
         """;
 
+    // Ekle / Guncelle + araç ataması tek işlemde (EkleAsync, GuncelleAsync).
     private const string Ekle = """
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @hedef int;
         INSERT INTO users (USERNAME, PASSWORD, USERLEVEL, YC, YW, YG, YA, YP, YR, GROUPID, FIRMAKODU)
-          SELECT @ad, @sifre, 'g', 0, @yw, @yg, @ya, @yp, @yr, @kullaniciId, FIRMAKODU FROM users WHERE ID = @kullaniciId;
-        SET @hedef = SCOPE_IDENTITY();
-        {0}
-        COMMIT;
-        SELECT @hedef;
+          SELECT @ad, @sifre, 'g', 0, @yw, @yg, @ya, @yp, @yr, @kullaniciId, FIRMAKODU FROM users WHERE ID = @kullaniciId
+        RETURNING ID
         """;
 
     private const string Guncelle = """
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @hedef int = @id;
-        UPDATE users SET USERNAME = @ad, PASSWORD = CASE WHEN @sifre IS NULL THEN PASSWORD ELSE @sifre END,
+        UPDATE users SET USERNAME = @ad, PASSWORD = COALESCE(@sifre, PASSWORD),
                YC = 0, YW = @yw, YG = @yg, YA = @ya, YP = @yp, YR = @yr
-          WHERE ID = @id AND GROUPID = @kullaniciId;
-        IF @@ROWCOUNT = 1
-        BEGIN
-          {0}
-          COMMIT; SELECT 1;
-        END
-        ELSE BEGIN ROLLBACK; SELECT 0; END
+          WHERE ID = @id AND GROUPID = @kullaniciId
         """;
 
     private const string Sil = """
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
         DELETE FROM userclients WHERE USERID = (SELECT ID FROM users WHERE ID = @id AND GROUPID = @kullaniciId);
         DELETE FROM users WHERE ID = @id AND GROUPID = @kullaniciId;
-        SELECT @@ROWCOUNT;
-        COMMIT;
         """;
 
     private static readonly Regex AdBicimi = new(@"^\S{3,150}$", RegexOptions.Compiled);
@@ -108,7 +91,13 @@ public static class AltKullaniciEndpoints
                 return Hata($"En fazla {k.AltKullaniciLimiti} alt kullanıcı açabilirsiniz.");
             var (p, hata) = await Hazirla(k, 0, istek, db, ct);
             if (hata is not null) return hata;
-            var id = await db.TekDegerAsync<int>(string.Format(Ekle, AracSql(p, istek.Araclar)), p, ct);
+            var aracSql = AracSql(p, istek.Araclar);
+            var id = await db.IslemAsync(async t =>
+            {
+                p["hedef"] = await t.TekDegerAsync<int>(Ekle, p);
+                await t.CalistirAsync(aracSql, p);
+                return (int)p["hedef"]!;
+            }, ct);
             return Results.Ok(new { id, mesaj = "Yeni alt kullanıcı kaydedildi." });
         }));
 
@@ -116,12 +105,19 @@ public static class AltKullaniciEndpoints
         {
             var (p, hata) = await Hazirla(k, id, istek, db, ct);
             if (hata is not null) return hata;
-            var tamam = await db.TekDegerAsync<int>(string.Format(Guncelle, AracSql(p, istek.Araclar)), p, ct);
+            var aracSql = AracSql(p, istek.Araclar);
+            p["hedef"] = id;
+            var tamam = await db.IslemAsync(async t =>
+            {
+                if (await t.CalistirAsync(Guncelle, p) != 1) { t.GeriAl(); return 0; }
+                await t.CalistirAsync(aracSql, p);
+                return 1;
+            }, ct);
             return tamam == 1 ? Results.Ok(new { mesaj = "Kullanıcı bilgileri güncellendi." }) : Results.NotFound(new { error = "Kullanıcı bulunamadı." });
         }));
 
         g.MapDelete("/{id:int}", (int id, HttpContext h, OturumServisi o, SqlDb db, CancellationToken ct) => Yetkili(h, o, ct, async k =>
-            await db.TekDegerAsync<int>(Sil, new Dictionary<string, object?>(P(k)) { ["id"] = id }, ct) == 1
+            await db.CalistirAsync(Sil, new Dictionary<string, object?>(P(k)) { ["id"] = id }, ct) > 0
                 ? Results.Ok(new { mesaj = "Kullanıcı silindi." }) : Results.NotFound(new { error = "Kullanıcı bulunamadı." })));
     }
 

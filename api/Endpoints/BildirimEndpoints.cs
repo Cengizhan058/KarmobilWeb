@@ -69,8 +69,8 @@ public static class BildirimEndpoints
           SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazkomut WHERE CIHAZID = @cihazId AND KOMUT = 'PH'
           UNION ALL SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazalarm
             WHERE CIHAZID = @cihazId AND KOMUT IN ('XD', 'XH', 'XE', 'AA', 'XZ', 'DK')
-          UNION ALL SELECT TOP 1 KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazalarm
-            WHERE CIHAZID = @cihazId AND KOMUT = 'BA' AND NUM3 = @kullaniciId
+          UNION ALL (SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazalarm
+            WHERE CIHAZID = @cihazId AND KOMUT = 'BA' AND NUM3 = @kullaniciId LIMIT 1)
           UNION ALL SELECT KOMUT, NUM1, NUM2, NUM3, STR1, STR2 FROM cihazsensor WHERE CIHAZID = @cihazId AND KOMUT IN ('XR', 'XI')
         ) x CROSS JOIN users u
         WHERE u.ID = @kullaniciId
@@ -81,77 +81,72 @@ public static class BildirimEndpoints
     private const string Bolgeler = "SELECT ID, REGION_NAME FROM regions WHERE USERID = @kullaniciId ORDER BY REGION_NAME";
     private const string Rotalar = "SELECT ID, TITLE FROM routes WHERE USERID = @kullaniciId ORDER BY TITLE";
 
-    // Kayıt işleminin başı: seçilen araçlardan kullanıcınınkiler @a tablosuna alınır, sonraki her şey yalnız onlara yazar.
+    // Kayıt işleminin başı (tek işlemde): seçilen araçlardan kullanıcınınkiler _a geçici tablosuna alınır, sonraki her şey
+    // yalnız onlara yazar; _e / _g kullanıcının e-posta ve GSM alıcıları. Geçici tablolar işlem sonunda silinir.
     private const string KayitBasi = """
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @a TABLE (CIHAZID nvarchar(64) PRIMARY KEY);
-        INSERT @a SELECT DISTINCT c.CIHAZID FROM clients c
+        CREATE TEMP TABLE _a ON COMMIT DROP AS
+          SELECT DISTINCT c.CIHAZID FROM clients c
           JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
           WHERE c.STATUS = 1 AND c.ID IN ({0});
-        DECLARE @e TABLE (E nvarchar(250)); DECLARE @g TABLE (G nvarchar(20));
-        INSERT @e SELECT v.E FROM users u CROSS APPLY (VALUES (u.EMAIL1), (u.EMAIL2), (u.EMAIL3)) v(E)
+        CREATE TEMP TABLE _e ON COMMIT DROP AS
+          SELECT v.E FROM users u CROSS JOIN LATERAL (VALUES (u.EMAIL1), (u.EMAIL2), (u.EMAIL3)) v(E)
           WHERE u.ID = @kullaniciId AND v.E IS NOT NULL AND LTRIM(v.E) <> '' AND LEFT(v.E, 1) <> '-';
-        INSERT @g SELECT v.G FROM users u CROSS APPLY (VALUES (u.GSM1), (u.GSM2), (u.GSM3)) v(G)
+        CREATE TEMP TABLE _g ON COMMIT DROP AS
+          SELECT v.G FROM users u CROSS JOIN LATERAL (VALUES (u.GSM1), (u.GSM2), (u.GSM3)) v(G)
           WHERE u.ID = @kullaniciId AND v.G IS NOT NULL AND LTRIM(v.G) <> '' AND v.G <> '-';
 
         """;
 
     // Bir alarmın tanımı (BA dışı): araçta varsa güncellenir, yoksa eklenir. {0} tablo (yalnız Tanimlar'dan), {1} parametre öneki.
     private const string Tanim = """
-        UPDATE x SET TARIH = CURRENT_TIMESTAMP, STR1 = @{1}s1, STR2 = @{1}s2, NUM1 = @{1}n1, NUM2 = @{1}n2, NUM3 = @{1}n3, NUM4 = @{1}n4, STATUS = 0
-          FROM {0} x JOIN @a a ON a.CIHAZID = x.CIHAZID WHERE x.KOMUT = @{1}k;
-        INSERT {0} (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS)
-          SELECT a.CIHAZID, @{1}k, @{1}s1, @{1}s2, @{1}n1, @{1}n2, @{1}n3, @{1}n4, 0 FROM @a a
+        UPDATE {0} x SET TARIH = getdate(), STR1 = @{1}s1, STR2 = @{1}s2, NUM1 = @{1}n1, NUM2 = @{1}n2, NUM3 = @{1}n3, NUM4 = @{1}n4, STATUS = 0
+          FROM _a a WHERE a.CIHAZID = x.CIHAZID AND x.KOMUT = @{1}k;
+        INSERT INTO {0} (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS)
+          SELECT a.CIHAZID, @{1}k, @{1}s1, @{1}s2, @{1}n1, @{1}n2, @{1}n3, @{1}n4, 0 FROM _a a
           WHERE NOT EXISTS (SELECT 1 FROM {0} x WHERE x.CIHAZID = a.CIHAZID AND x.KOMUT = @{1}k);
 
         """;
 
     // Bölge ihlali: kullanıcının bu araçtaki bölge satırları silinip seçilen bölgeler (boşsa tüm bölgeleri) yazılır.
     private const string BolgeTanimi = """
-        DELETE x FROM cihazalarm x JOIN @a a ON a.CIHAZID = x.CIHAZID WHERE x.KOMUT = 'BA' AND x.NUM3 = @kullaniciId;
-        INSERT cihazalarm (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS)
+        DELETE FROM cihazalarm x USING _a a WHERE a.CIHAZID = x.CIHAZID AND x.KOMUT = 'BA' AND x.NUM3 = @kullaniciId;
+        INSERT INTO cihazalarm (CIHAZID, KOMUT, STR1, STR2, NUM1, NUM2, NUM3, NUM4, STATUS)
           SELECT a.CIHAZID, 'BA', @{0}s1, @{0}s2, @{0}n1, r.ID, @kullaniciId, 0, 0
-          FROM @a a CROSS JOIN regions r
+          FROM _a a CROSS JOIN regions r
           WHERE r.USERID = @kullaniciId {1};
-        UPDATE c SET ROTABOLGESTATUS = 0, ROTABOLGETYPE = CASE WHEN @{0}n1 > 0 THEN 'B' + CAST(CAST(@{0}n1 AS int) AS nvarchar(2)) ELSE '-' END
-          FROM clients c JOIN @a a ON a.CIHAZID = c.CIHAZID;
+        UPDATE clients c SET ROTABOLGESTATUS = 0, ROTABOLGETYPE = CASE WHEN @{0}n1 > 0 THEN 'B' || trunc(@{0}n1)::int::text ELSE '-' END
+          FROM _a a WHERE a.CIHAZID = c.CIHAZID;
 
         """;
 
     // Alıcılar: bu kullanıcının adreslerine ait satırlar silinir, istenirse yeniden eklenir.
     private const string AlarmAlicilari = """
-        DELETE m FROM mailalarm m JOIN @a a ON a.CIHAZID = m.CIHAZID WHERE m.ALARM = @{0}k AND m.EMAIL IN (SELECT E FROM @e);
-        DELETE s FROM smsalarm s JOIN @a a ON a.CIHAZID = s.CIHAZID WHERE s.ALARM = @{0}k AND s.GSM IN (SELECT G FROM @g);
-        IF @{0}mail = 1 INSERT mailalarm (CIHAZID, ALARM, EMAIL) SELECT a.CIHAZID, @{0}k, e.E FROM @a a CROSS JOIN @e e;
-        IF @{0}sms = 1 INSERT smsalarm (CIHAZID, ALARM, GSM) SELECT a.CIHAZID, @{0}k, g.G FROM @a a CROSS JOIN @g g;
+        DELETE FROM mailalarm m USING _a a WHERE a.CIHAZID = m.CIHAZID AND m.ALARM = @{0}k AND m.EMAIL IN (SELECT E FROM _e);
+        DELETE FROM smsalarm s USING _a a WHERE a.CIHAZID = s.CIHAZID AND s.ALARM = @{0}k AND s.GSM IN (SELECT G FROM _g);
+        INSERT INTO mailalarm (CIHAZID, ALARM, EMAIL) SELECT a.CIHAZID, @{0}k, e.E FROM _a a CROSS JOIN _e e WHERE @{0}mail = 1;
+        INSERT INTO smsalarm (CIHAZID, ALARM, GSM) SELECT a.CIHAZID, @{0}k, g.G FROM _a a CROSS JOIN _g g WHERE @{0}sms = 1;
 
         """;
 
-    private const string KayitSonu = "COMMIT; SELECT COUNT(*) FROM @a;";
+    private const string KayitSonu = "SELECT COUNT(*) FROM _a";
 
     // Alıcı adresleri: kullanıcının araçlarındaki eski adresli alarm satırları yeni adrese taşınır, kapatılırsa silinir
-    // (eski _prcUserSettings.asp GSM bölümü). {0}: mail/sms tablosu, {1}: kolon, {2}: users kolon öneki.
-    private const string AliciGuncelle = """
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @a TABLE (CIHAZID nvarchar(64));
-        INSERT @a SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID WHERE u.USERID = @kullaniciId;
-        DECLARE @o1 nvarchar(250), @o2 nvarchar(250), @o3 nvarchar(250);
-        SELECT @o1 = {2}1, @o2 = {2}2, @o3 = {2}3 FROM users WHERE ID = @kullaniciId;
-        IF @acik = 1
-        BEGIN
-          UPDATE x SET {1} = @y1 FROM {0} x JOIN @a a ON a.CIHAZID = x.CIHAZID WHERE x.{1} = @o1 AND @o1 <> '-' AND @y1 <> '-';
-          UPDATE x SET {1} = @y2 FROM {0} x JOIN @a a ON a.CIHAZID = x.CIHAZID WHERE x.{1} = @o2 AND @o2 <> '-' AND @y2 <> '-';
-          UPDATE x SET {1} = @y3 FROM {0} x JOIN @a a ON a.CIHAZID = x.CIHAZID WHERE x.{1} = @o3 AND @o3 <> '-' AND @y3 <> '-';
-          DELETE x FROM {0} x JOIN @a a ON a.CIHAZID = x.CIHAZID
-            WHERE (x.{1} = @o1 AND @y1 = '-') OR (x.{1} = @o2 AND @y2 = '-') OR (x.{1} = @o3 AND @y3 = '-');
-        END
-        ELSE
-          DELETE x FROM {0} x JOIN @a a ON a.CIHAZID = x.CIHAZID WHERE x.{1} IN (@o1, @o2, @o3) AND x.{1} <> '-';
-        UPDATE users SET {2} = @acikMetin, {2}1 = @y1, {2}2 = @y2, {2}3 = @y3 WHERE ID = @kullaniciId;
-        COMMIT;
+    // (eski _prcUserSettings.asp GSM bölümü). Tek işlemde: önce eski adresler (@o1..@o3) okunur, sonra açık/kapalı
+    // durumuna göre AliciTasi ya da AliciSil, en son users. {0}: mail/sms tablosu, {1}: kolon, {2}: users kolon öneki.
+    private const string EskiAlicilar = "SELECT {2}1 AS O1, {2}2 AS O2, {2}3 AS O3 FROM users WHERE ID = @kullaniciId";
+    private const string AliciTasi = """
+        UPDATE {0} x SET {1} = @y1 WHERE x.{1} = @o1 AND @o1 <> '-' AND @y1 <> '-' AND x.CIHAZID IN (SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID WHERE u.USERID = @kullaniciId);
+        UPDATE {0} x SET {1} = @y2 WHERE x.{1} = @o2 AND @o2 <> '-' AND @y2 <> '-' AND x.CIHAZID IN (SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID WHERE u.USERID = @kullaniciId);
+        UPDATE {0} x SET {1} = @y3 WHERE x.{1} = @o3 AND @o3 <> '-' AND @y3 <> '-' AND x.CIHAZID IN (SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID WHERE u.USERID = @kullaniciId);
+        DELETE FROM {0} x
+          WHERE ((x.{1} = @o1 AND @y1 = '-') OR (x.{1} = @o2 AND @y2 = '-') OR (x.{1} = @o3 AND @y3 = '-'))
+            AND x.CIHAZID IN (SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID WHERE u.USERID = @kullaniciId);
         """;
+    private const string AliciSil = """
+        DELETE FROM {0} x WHERE x.{1} IN (@o1, @o2, @o3) AND x.{1} <> '-'
+          AND x.CIHAZID IN (SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID WHERE u.USERID = @kullaniciId);
+        """;
+    private const string AlicilariYaz = "UPDATE users SET {2} = @acikMetin, {2}1 = @y1, {2}2 = @y2, {2}3 = @y3 WHERE ID = @kullaniciId";
 
     private static readonly Regex EpostaBicimi = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
 
@@ -253,9 +248,11 @@ public static class BildirimEndpoints
                 else sql.AppendFormat(CultureInfo.InvariantCulture, Tanim, t.Tablo, on);
                 sql.AppendFormat(CultureInfo.InvariantCulture, AlarmAlicilari, on);
             }
-            sql.Append(KayitSonu);
-
-            var adet = await db.TekDegerAsync<int>(sql.ToString(), p, ct);
+            var adet = await db.IslemAsync(async t =>
+            {
+                await t.CalistirAsync(sql.ToString(), p);
+                return await t.TekDegerAsync<int>(KayitSonu, p);
+            }, ct);
             return adet == 0 ? Results.NotFound(new { error = "Araç bulunamadı." })
                 : Results.Ok(new { mesaj = $"Alarm tanımlamaları kaydedildi ({adet} araç)." });
         }));
@@ -283,8 +280,15 @@ public static class BildirimEndpoints
                 ["acik"] = istek.Acik ? 1 : 0, ["acikMetin"] = istek.Acik ? "1" : "0",
                 ["y1"] = adresler[0], ["y2"] = adresler[1], ["y3"] = adresler[2],
             };
-            await db.CalistirAsync(string.Format(CultureInfo.InvariantCulture, AliciGuncelle,
-                eposta ? "mailalarm" : "smsalarm", eposta ? "EMAIL" : "GSM", eposta ? "EMAIL" : "GSM"), p, ct);
+            string Sql(string sablon) => string.Format(CultureInfo.InvariantCulture, sablon,
+                eposta ? "mailalarm" : "smsalarm", eposta ? "EMAIL" : "GSM", eposta ? "EMAIL" : "GSM");
+            await db.IslemAsync(async t =>
+            {
+                var eski = await t.TekSatirAsync(Sql(EskiAlicilar), p);
+                p["o1"] = eski?["O1"] as string; p["o2"] = eski?["O2"] as string; p["o3"] = eski?["O3"] as string;
+                await t.CalistirAsync(Sql(istek.Acik ? AliciTasi : AliciSil), p);
+                return await t.CalistirAsync(Sql(AlicilariYaz), p);
+            }, ct);
             return Results.Ok(new { mesaj = eposta ? "E-posta bilgileri güncellendi." : "GSM bilgileri güncellendi." });
         }));
     }
