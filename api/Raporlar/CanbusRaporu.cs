@@ -13,7 +13,7 @@ public sealed class CanbusRaporu : IRapor
     private const string Sorgu = """
         SELECT cl.PLAKA, c.INPUT, c.VALUE, c.TARIH, ci.TITLE
         FROM canbus c, canbusinputs ci, clients cl
-        WHERE (c.TARIH BETWEEN CONVERT(smalldatetime, @t1, 120) AND CONVERT(smalldatetime, @t2, 120))
+        WHERE (c.TARIH BETWEEN @t1::timestamp AND @t2::timestamp)
           AND cl.STATUS = 1 AND c.INPUT = ci.KOMUT
           AND c.CIHAZID = @cihazId AND cl.CIHAZID = c.CIHAZID
         ORDER BY c.TARIH DESC
@@ -22,7 +22,7 @@ public sealed class CanbusRaporu : IRapor
     private const string SorguGirisTipli = """
         SELECT cl.PLAKA, c.INPUT, c.VALUE, c.TARIH, ci.TITLE
         FROM canbus c, canbusinputs ci, clients cl
-        WHERE (c.TARIH BETWEEN CONVERT(smalldatetime, @t1, 120) AND CONVERT(smalldatetime, @t2, 120))
+        WHERE (c.TARIH BETWEEN @t1::timestamp AND @t2::timestamp)
           AND cl.STATUS = 1 AND c.INPUT = ci.KOMUT
           AND c.CIHAZID = @cihazId AND cl.CIHAZID = c.CIHAZID
           AND c.INPUT = @gtip

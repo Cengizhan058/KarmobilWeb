@@ -24,11 +24,10 @@ public static class GenelEndpoints
 
     // Bugünkü hız ihlali, rota dışı, bölge ihlali sayıları (eski alarmTablosu).
     private const string Alarmlar = $"""
-        DECLARE @g1 datetime = CONVERT(date, GETDATE()), @g2 datetime = DATEADD(day, 1, CONVERT(date, GETDATE()));
         SELECT rt.RAPORKODU, rt.RAPORADI,
                (SELECT COUNT(*) FROM konumlar k
                 WHERE k.CIHAZID IN (SELECT CIHAZID FROM clients WHERE STATUS = 1 AND ID IN ({Araclarim}))
-                  AND k.TARIH >= @g1 AND k.TARIH < @g2 AND k.RAPORKODU = rt.RAPORKODU) AS ADET
+                  AND k.TARIH >= getdate()::date AND k.TARIH < getdate()::date + 1 AND k.RAPORKODU = rt.RAPORKODU) AS ADET
         FROM raportanim rt
         WHERE rt.RAPORKODU IN ('AH', 'XR', 'BA')
         ORDER BY rt.RAPORADI
@@ -40,16 +39,16 @@ public static class GenelEndpoints
         SELECT c.ID, c.CIHAZID, c.PLAKA, m.MAXM - m.MINM AS MESAFE, CASE WHEN m.MESAI = -1 THEN 0 ELSE m.MESAI END AS MESAI,
                c.M1_1, c.M1_2, c.M2_1, c.M2_2, c.M3_1, c.M3_2, c.M4_1, c.M4_2, c.M5_1, c.M5_2, c.M6_1, c.M6_2, c.M7_1, c.M7_2
         FROM clients c
-        LEFT JOIN mesafe m ON m.CIHAZID = c.CIHAZID AND m.TARIH = CONVERT(date, GETDATE())
+        LEFT JOIN mesafe m ON m.CIHAZID = c.CIHAZID AND m.TARIH = getdate()::date
         WHERE c.STATUS = 1 AND c.ID IN ({Araclarim})
         """;
 
     // Bugünkü hızlar: araç başına en yüksek (hareket kayıtları VZ, hız ≥ 5), filo ortalaması (eski hizTablosu).
     private const string Hizlar = $"""
-        DECLARE @g1 datetime = CONVERT(date, GETDATE()), @g2 datetime = DATEADD(day, 1, CONVERT(date, GETDATE()));
-        SELECT c.ID, c.PLAKA, MAX(k.HIZ) AS MAKS, SUM(CAST(k.HIZ AS bigint)) AS TOPLAM, COUNT(*) AS ADET
+        SELECT c.ID, c.PLAKA, MAX(k.HIZ) AS MAKS, SUM(k.HIZ::bigint) AS TOPLAM, COUNT(*) AS ADET
         FROM clients c
-        JOIN konumlar k ON k.CIHAZID = c.CIHAZID AND k.TARIH >= @g1 AND k.TARIH < @g2 AND k.RAPORKODU = 'VZ' AND k.HIZ >= 5
+        JOIN konumlar k ON k.CIHAZID = c.CIHAZID AND k.TARIH >= getdate()::date AND k.TARIH < getdate()::date + 1
+             AND k.RAPORKODU = 'VZ' AND k.HIZ >= 5
         WHERE c.STATUS = 1 AND c.ID IN ({Araclarim})
         GROUP BY c.ID, c.PLAKA
         """;
@@ -72,7 +71,7 @@ public static class GenelEndpoints
         """;
 
     // Eski conn3.asp bayi kodunu sabit 'karmobil' alıyordu.
-    private const string Bayi = "SELECT TOP 1 TITLE, DESTEKTEL, DESTEKWEB FROM bayiler WHERE STATUS = '1' AND BID = 'karmobil'";
+    private const string Bayi = "SELECT TITLE, DESTEKTEL, DESTEKWEB FROM bayiler WHERE STATUS = '1' AND BID = 'karmobil' LIMIT 1";
 
     public static void MapGenel(this IEndpointRouteBuilder app)
     {

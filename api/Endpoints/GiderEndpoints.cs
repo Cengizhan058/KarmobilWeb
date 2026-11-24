@@ -145,8 +145,8 @@ public static class GiderEndpoints
             var degerler = string.Join(", ", t.Alanlar.Select(a => "@" + a.Kolon));
             var sql = $"""
                 INSERT INTO {t.Tablo} (CIHAZID, RECDATE, {kolonlar}{(t.Kod == "sigorta" ? ", UYARI" : "")})
-                OUTPUT INSERTED.ID
                 SELECT x.CIHAZID, GETDATE(), {degerler}{(t.Kod == "sigorta" ? ", 0" : "")} FROM ({GiderAraclari}) x WHERE x.ID = @arac
+                RETURNING ID
                 """;
             var id = await db.TekDegerAsync<int>(sql, p, ct);
             return id == 0

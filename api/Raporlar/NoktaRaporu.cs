@@ -29,7 +29,7 @@ public sealed class NoktaRaporu : IRapor
         SELECT clients.ID AS CLID, clients.PLAKA, konumlar.CIHAZID, konumlar.TARIH, konumlar.X, konumlar.Y
         FROM konumlar, clients
         WHERE clients.STATUS = 1
-          AND konumlar.TARIH BETWEEN CONVERT(datetime, @t1, 120) AND CONVERT(datetime, @t2, 120)
+          AND konumlar.TARIH BETWEEN @t1::timestamp AND @t2::timestamp
           AND konumlar.CIHAZID IN (@@ARACLAR@@)
           AND konumlar.CIHAZID = clients.CIHAZID
         """;

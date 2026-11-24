@@ -73,7 +73,7 @@ public static partial class AyarEndpoints
     private static readonly string MesaiYaz = $"""
         UPDATE clients SET {string.Join(", ", MesaiKolonlari.Select(m => $"{m} = @{m}"))}
         WHERE STATUS = 1 AND ID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullaniciId)
-          AND ID IN (SELECT n.x.value('.', 'int') FROM (SELECT CAST('<a>' + REPLACE(@araclar, ',', '</a><a>') + '</a>' AS xml) AS d) t CROSS APPLY t.d.nodes('/a') n(x))
+          AND ID = ANY(string_to_array(@araclar::text, ',')::int[])
         """;
 
     private const string KartListesi = """

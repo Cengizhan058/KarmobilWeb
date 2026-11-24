@@ -19,7 +19,7 @@ public sealed class EsnekRaporu : IRapor
                K.KONTAK, K.HIZ, K.Y, K.X, K.ISI, K.RAPORKODU, K.ALARM
         FROM clients C, konumlar K
         WHERE K.CIHAZID = C.CIHAZID AND C.STATUS = 1 AND C.CIHAZID = @cihazId
-          AND K.TARIH BETWEEN CONVERT(smalldatetime, @t1, 120) AND CONVERT(smalldatetime, @t2, 120)
+          AND K.TARIH BETWEEN @t1::timestamp AND @t2::timestamp
         ORDER BY K.TARIH
         """;
 

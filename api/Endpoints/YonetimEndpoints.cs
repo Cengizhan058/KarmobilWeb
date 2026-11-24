@@ -35,15 +35,14 @@ public static class YonetimEndpoints
         WHERE c.STATUS = 1 AND c.ID = @id
         """;
 
-    // _prcClients.asp "clsave" ile aynı: araç alanları, uyarı seçimleri (uyarilar) ve kadran başlangıcı (kadran).
+    // _prcClients.asp "clsave" ile aynı: araç alanları, uyarı seçimleri (uyarilar) ve kadran başlangıcı (kadran), tek işlemde.
     // Boş tarih mevcut değeri korur (eski sitede tüm kayıtlarda tarih dolu). Motor/lastik "kaç km sonra" verilirse
     // hedef = şimdiki toplam mesafe (SKMESAFE, metre) + km * 1000.
-    private const string AracGuncelle = """
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        DECLARE @cihazId nvarchar(64) = (SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId WHERE c.ID = @id AND c.STATUS = 1);
-        IF @cihazId IS NULL BEGIN ROLLBACK; SELECT 0; RETURN; END
+    private const string AracSahipCihaz = """
+        SELECT c.CIHAZID FROM clients c JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId WHERE c.ID = @id AND c.STATUS = 1
+        """;
 
+    private const string AracGuncelle = """
         UPDATE clients SET
             PLAKA = @plaka,
             -- Okurken "-" boş gösterilir; boş bırakılan alan önceden "-" ise öyle kalır (eski veriyle aynı).
@@ -56,20 +55,21 @@ public static class YonetimEndpoints
             KTARIH1 = COALESCE(@k1, KTARIH1), KTARIH2 = COALESCE(@k2, KTARIH2),
             ETARIH1 = COALESCE(@e1, ETARIH1), ETARIH2 = COALESCE(@e2, ETARIH2),
             KADRAN_KM = @kadranKm, KADRAN_KMTARIH = GETDATE(),
-            MOTOR_KM = CASE WHEN @motorKm IS NULL THEN MOTOR_KM ELSE SKMESAFE + @motorKm * 1000 END,
-            LASTIK_KM = CASE WHEN @lastikKm IS NULL THEN LASTIK_KM ELSE SKMESAFE + @lastikKm * 1000 END
+            MOTOR_KM = CASE WHEN @motorKm::float8 IS NULL THEN MOTOR_KM ELSE SKMESAFE + @motorKm * 1000 END,
+            LASTIK_KM = CASE WHEN @lastikKm::float8 IS NULL THEN LASTIK_KM ELSE SKMESAFE + @lastikKm * 1000 END
         WHERE ID = @id;
 
         DELETE FROM uyarilar WHERE USERID = @kullaniciId AND CIHAZID = @cihazId;
         INSERT INTO uyarilar (USERID, CIHAZID, MCHECK, SCHECK, KCHECK, ECHECK, MOTOR, LASTIK)
         VALUES (@kullaniciId, @cihazId, @uM, @uS, @uK, @uE, @uMotor, @uLastik);
+        """;
 
-        IF EXISTS (SELECT 1 FROM kadran WHERE CIHAZID = @cihazId)
-            UPDATE kadran SET MESAFE = (SELECT TOP 1 SKMESAFE FROM clients WHERE CIHAZID = @cihazId) WHERE CIHAZID = @cihazId;
-        ELSE
-            INSERT INTO kadran (CIHAZID, MESAFE) SELECT TOP 1 CIHAZID, SKMESAFE FROM clients WHERE CIHAZID = @cihazId;
-        COMMIT;
-        SELECT 1;
+    // Kadran başlangıcı: aracın şimdiki sayacı (MSSQL float → bigint atamasındaki gibi kesilir).
+    private const string KadranGuncelle = """
+        UPDATE kadran SET MESAFE = (SELECT trunc(SKMESAFE) FROM clients WHERE CIHAZID = @cihazId LIMIT 1) WHERE CIHAZID = @cihazId
+        """;
+    private const string KadranEkle = """
+        INSERT INTO kadran (CIHAZID, MESAFE) SELECT CIHAZID, trunc(SKMESAFE) FROM clients WHERE CIHAZID = @cihazId LIMIT 1
         """;
 
     private const string Ikonlar = "SELECT ICONNO, ICONNAME FROM icons ORDER BY ICONNO";
@@ -77,36 +77,28 @@ public static class YonetimEndpoints
     // ---- Gruplar (filolar) ----
     private const string GrupListesi = """
         SELECT g.ID, g.GROUPNAME, g.PARENTID,
-               (SELECT STUFF((SELECT ',' + CAST(m.CLIENTID AS varchar(12)) FROM groupmembers m WHERE m.GROUPID = g.ID FOR XML PATH('')), 1, 1, '')) AS UYELER
+               (SELECT string_agg(m.CLIENTID::text, ',') FROM groupmembers m WHERE m.GROUPID = g.ID) AS UYELER
         FROM groups g WHERE g.USERID = @kullaniciId ORDER BY g.GROUPNAME
         """;
 
-    // @uyeler: virgülle ayrılmış araç kimlikleri (yalnız rakam, C# tarafında int'ten üretilir; SQL 2012'de STRING_SPLIT yok).
+    // Grup kaydı (tek işlemde, GrupYaz): @uyeler virgülle ayrılmış araç kimlikleri (yalnız rakam, C# tarafında int'ten üretilir).
     // Üyeler: yalnız kullanıcının erişebildiği araçlar (userclients ∪ usermobiles) eklenir; üst grup kullanıcının kendi grubu olmalı.
-    private const string GrupKaydet = """
-        SET XACT_ABORT ON;
-        BEGIN TRAN;
-        IF @ustId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM groups WHERE ID = @ustId AND USERID = @kullaniciId) SET @ustId = NULL;
-        IF EXISTS (SELECT 1 FROM groups WHERE USERID = @kullaniciId AND GROUPNAME = @ad AND (@id IS NULL OR ID <> @id))
-            BEGIN ROLLBACK; SELECT -1; RETURN; END
-        IF @id IS NULL
-        BEGIN
-            INSERT INTO groups (GROUPNAME, USERID, PARENTID) VALUES (@ad, @kullaniciId, COALESCE(@ustId, 0));
-            SET @id = SCOPE_IDENTITY();
-        END
-        ELSE
-        BEGIN
-            UPDATE groups SET GROUPNAME = @ad, PARENTID = COALESCE(@ustId, 0) WHERE ID = @id AND USERID = @kullaniciId;
-            IF @@ROWCOUNT = 0 BEGIN ROLLBACK; SELECT 0; RETURN; END
-        END
+    private const string UstGrupSahibi = "SELECT 1 FROM groups WHERE ID = @ustId AND USERID = @kullaniciId";
+    private const string GrupAdiVar = """
+        SELECT 1 FROM groups WHERE USERID = @kullaniciId AND GROUPNAME = @ad AND (@id::int IS NULL OR ID <> @id::int)
+        """;
+    private const string GrupEkle = """
+        INSERT INTO groups (GROUPNAME, USERID, PARENTID) VALUES (@ad, @kullaniciId, COALESCE(@ustId, 0)) RETURNING ID
+        """;
+    private const string GrupGuncelle = """
+        UPDATE groups SET GROUPNAME = @ad, PARENTID = COALESCE(@ustId, 0) WHERE ID = @id AND USERID = @kullaniciId
+        """;
+    private const string GrupUyeleriYaz = """
         DELETE FROM groupmembers WHERE GROUPID = @id;
         INSERT INTO groupmembers (GROUPID, CLIENTID)
-        SELECT DISTINCT @id, v.CLIENTID
-        FROM (SELECT n.x.value('.', 'int') AS CLIENTID
-              FROM (SELECT CAST('<a>' + REPLACE(@uyeler, ',', '</a><a>') + '</a>' AS xml) AS d) t CROSS APPLY t.d.nodes('/a') n(x)) v
+        SELECT DISTINCT @id::int, v.CLIENTID
+        FROM unnest(string_to_array(NULLIF(@uyeler::text, ''), ',')::int[]) AS v(CLIENTID)
         WHERE v.CLIENTID IN (SELECT CLIENTID FROM userclients WHERE USERID = @kullaniciId UNION SELECT CLIENTID FROM usermobiles WHERE USERID = @kullaniciId);
-        COMMIT;
-        SELECT @id;
         """;
 
     private const string GrupSil = """
@@ -126,23 +118,23 @@ public static class YonetimEndpoints
     // Cihaz sağlığı: son 7 günün konumlarından arıza belirtileri (konumlar CIHAZID+TARIH kümelenmiş indeksli, araç başına aralık okunur).
     // Rapor kodları: E1 = ana enerji kesildi (raportanim "ENERJI ALARMI"), E0 = enerji geldi, F0 = sahte cihaz takıldı.
     private const string CihazSagligi = """
-        DECLARE @t1 datetime = DATEADD(day, -7, GETDATE());
         SELECT c.ID, c.CIHAZID, c.PLAKA, c.KONTROLTARIH, AktifMi(c.KONTROLTARIH) AS AKTIF,
                CASE WHEN EXISTS (SELECT 1 FROM kadran kd WHERE kd.CIHAZID = c.CIHAZID) THEN 1 ELSE 0 END AS KADRANVAR,
                s.ADET, s.HAREKETLI, s.KONTAKACIK, s.MESAFEDEGISTI, s.KESINTI, s.SAHTE, e.RAPORKODU AS SONENERJI, e.TARIH AS SONENERJITARIH
         FROM clients c
         JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
-        OUTER APPLY (
+        LEFT JOIN LATERAL (
             SELECT COUNT(*) AS ADET,
                    SUM(CASE WHEN k.HIZ >= 20 THEN 1 ELSE 0 END) AS HAREKETLI,
                    SUM(CASE WHEN k.KONTAK = 1 THEN 1 ELSE 0 END) AS KONTAKACIK,
                    CASE WHEN MAX(CASE WHEN k.HIZ >= 20 THEN k.MESAFE END) > MIN(CASE WHEN k.HIZ >= 20 THEN k.MESAFE END) THEN 1 ELSE 0 END AS MESAFEDEGISTI,
                    SUM(CASE WHEN k.RAPORKODU = 'E1' THEN 1 ELSE 0 END) AS KESINTI,
                    SUM(CASE WHEN k.RAPORKODU = 'F0' THEN 1 ELSE 0 END) AS SAHTE
-            FROM konumlar k WHERE k.CIHAZID = c.CIHAZID AND k.TARIH >= @t1) s
-        OUTER APPLY (
-            SELECT TOP 1 k.RAPORKODU, k.TARIH FROM konumlar k
-            WHERE k.CIHAZID = c.CIHAZID AND k.TARIH >= DATEADD(day, -30, GETDATE()) AND k.RAPORKODU IN ('E0', 'E1') ORDER BY k.TARIH DESC) e
+            FROM konumlar k WHERE k.CIHAZID = c.CIHAZID AND k.TARIH >= getdate() - interval '7 days') s ON true
+        LEFT JOIN LATERAL (
+            SELECT k.RAPORKODU, k.TARIH FROM konumlar k
+            WHERE k.CIHAZID = c.CIHAZID AND k.TARIH >= getdate() - interval '30 days' AND k.RAPORKODU IN ('E0', 'E1')
+            ORDER BY k.TARIH DESC LIMIT 1) e ON true
         WHERE c.STATUS = 1
         ORDER BY c.PLAKA
         """;
@@ -166,10 +158,10 @@ public static class YonetimEndpoints
                pz.NUM1 AS PZ1, pz.NUM2 AS PZ, pd.NUM1 AS PD1, pd.NUM4 AS PD, pm.NUM1 AS PM1, pm.NUM2 AS PM, ph.NUM1 AS PH1, ph.NUM2 AS PH
         FROM clients c
         JOIN userclients u ON u.CLIENTID = c.ID AND u.USERID = @kullaniciId
-        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PZ') pz
-        OUTER APPLY (SELECT TOP 1 NUM1, NUM4 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PD') pd
-        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PM') pm
-        OUTER APPLY (SELECT TOP 1 NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PH') ph
+        LEFT JOIN LATERAL (SELECT NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PZ' LIMIT 1) pz ON true
+        LEFT JOIN LATERAL (SELECT NUM1, NUM4 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PD' LIMIT 1) pd ON true
+        LEFT JOIN LATERAL (SELECT NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PM' LIMIT 1) pm ON true
+        LEFT JOIN LATERAL (SELECT NUM1, NUM2 FROM cihazkomut WHERE CIHAZID = c.CIHAZID AND KOMUT = 'PH' LIMIT 1) ph ON true
         WHERE c.STATUS = 1
         ORDER BY c.PLAKA
         """;
@@ -318,7 +310,14 @@ public static class YonetimEndpoints
             p["motorKm"] = i.MotorKm; p["lastikKm"] = i.LastikKm;
             p["uM"] = B(i.MuayeneUyari); p["uS"] = B(i.SigortaUyari); p["uK"] = B(i.KaskoUyari); p["uE"] = B(i.EgzozUyari);
             p["uMotor"] = B(i.MotorUyari); p["uLastik"] = B(i.LastikUyari);
-            var sonuc = await db.TekDegerAsync<int>(AracGuncelle, p, ct);
+            var sonuc = await db.IslemAsync(async t =>
+            {
+                if (await t.TekDegerAsync<string>(AracSahipCihaz, p) is not { } cihazId) return 0;
+                p["cihazId"] = cihazId;
+                await t.CalistirAsync(AracGuncelle, p);
+                if (await t.CalistirAsync(KadranGuncelle, p) == 0) await t.CalistirAsync(KadranEkle, p);
+                return 1;
+            }, ct);
             return sonuc == 1 ? Results.Ok(new { mesaj = "Araç bilgileri güncellendi." }) : Results.NotFound(new { error = "Araç bulunamadı ya da size ait değil." });
         }));
 
@@ -425,7 +424,15 @@ public static class YonetimEndpoints
         p["ad"] = i.Ad.Trim();
         p["ustId"] = i.UstId;
         p["uyeler"] = string.Join(',', (i.Araclar ?? []).Distinct());
-        var sonuc = await db.TekDegerAsync<int>(GrupKaydet, p, ct);
+        var sonuc = await db.IslemAsync(async t =>
+        {
+            if (i.UstId is not null && await t.TekDegerAsync<int?>(UstGrupSahibi, p) is null) p["ustId"] = null;
+            if (await t.TekDegerAsync<int?>(GrupAdiVar, p) is not null) { t.GeriAl(); return -1; }
+            if (id is null) p["id"] = await t.TekDegerAsync<int>(GrupEkle, p);
+            else if (await t.CalistirAsync(GrupGuncelle, p) == 0) { t.GeriAl(); return 0; }
+            await t.CalistirAsync(GrupUyeleriYaz, p);
+            return Convert.ToInt32(p["id"], CultureInfo.InvariantCulture);
+        }, ct);
         return sonuc switch
         {
             -1 => Hata("Bu grup adı mevcut, lütfen başka bir ad giriniz."),

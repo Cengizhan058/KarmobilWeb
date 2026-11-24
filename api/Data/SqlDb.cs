@@ -45,12 +45,14 @@ public sealed class SqlDb : IAsyncDisposable
     //  Okuma
     // -----------------------------------------------------------------------
 
-    public async Task<List<Dictionary<string, object?>>> SorguAsync(
+    public Task<List<Dictionary<string, object?>>> SorguAsync(
         string sql,
         IReadOnlyDictionary<string, object?>? parametreler = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => SorguAsync(KomutHazirla(sql, parametreler), ct);
+
+    internal static async Task<List<Dictionary<string, object?>>> SorguAsync(NpgsqlCommand komut, CancellationToken ct)
     {
-        await using var cmd = KomutHazirla(sql, parametreler);
+        await using var cmd = komut;
         var satirlar = new List<Dictionary<string, object?>>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
 
@@ -74,12 +76,14 @@ public sealed class SqlDb : IAsyncDisposable
         return satirlar.Count > 0 ? satirlar[0] : null;
     }
 
-    public async Task<T?> TekDegerAsync<T>(
+    public Task<T?> TekDegerAsync<T>(
         string sql,
         IReadOnlyDictionary<string, object?>? parametreler = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => TekDegerAsync<T>(KomutHazirla(sql, parametreler), ct);
+
+    internal static async Task<T?> TekDegerAsync<T>(NpgsqlCommand komut, CancellationToken ct)
     {
-        await using var cmd = KomutHazirla(sql, parametreler);
+        await using var cmd = komut;
         var sonuc = await cmd.ExecuteScalarAsync(ct);
         if (sonuc is null || sonuc == DBNull.Value) return default;
         if (sonuc is T dogrudan) return dogrudan;
@@ -102,6 +106,22 @@ public sealed class SqlDb : IAsyncDisposable
         return await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    /// <summary>
+    /// Birden çok deyimi tek veritabanı işleminde (transaction) çalıştırır: iş başarıyla dönerse onaylanır, hata fırlatırsa
+    /// ya da <see cref="SqlIslem.GeriAl"/> çağrılırsa geri alınır (eski T-SQL'deki BEGIN TRAN / ROLLBACK blokları).
+    /// </summary>
+    public async Task<T> IslemAsync<T>(Func<SqlIslem, Task<T>> is_, CancellationToken ct = default)
+    {
+        if (_kaynak is null) throw new InvalidOperationException("ConnectionStrings:KarmobilPg ayarlanmamış.");
+        await using var conn = await _kaynak.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        var islem = new SqlIslem(conn, tx, ct);
+        var sonuc = await is_(islem);
+        if (islem.GeriAlindi) await tx.RollbackAsync(ct);
+        else await tx.CommitAsync(ct);
+        return sonuc;
+    }
+
     // -----------------------------------------------------------------------
     //  Yardımcılar
     // -----------------------------------------------------------------------
@@ -109,8 +129,11 @@ public sealed class SqlDb : IAsyncDisposable
     private NpgsqlCommand KomutHazirla(string sql, IReadOnlyDictionary<string, object?>? parametreler)
     {
         if (_kaynak is null) throw new InvalidOperationException("ConnectionStrings:KarmobilPg ayarlanmamış.");
-        var cmd = _kaynak.CreateCommand(sql);
+        return ParametreEkle(_kaynak.CreateCommand(sql), parametreler);
+    }
 
+    internal static NpgsqlCommand ParametreEkle(NpgsqlCommand cmd, IReadOnlyDictionary<string, object?>? parametreler)
+    {
         if (parametreler is not null)
         {
             foreach (var (ad, deger) in parametreler)
@@ -147,4 +170,31 @@ public sealed class SqlDb : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _kaynak?.DisposeAsync() ?? ValueTask.CompletedTask;
+}
+
+/// <summary>Tek işlem (transaction) içinde çalışan komutlar; <see cref="SqlDb.IslemAsync{T}"/> verir.</summary>
+public sealed class SqlIslem(NpgsqlConnection conn, NpgsqlTransaction tx, CancellationToken ct)
+{
+    public bool GeriAlindi { get; private set; }
+
+    /// <summary>İşlem sonunda onaylanmadan geri alınsın (eski ROLLBACK; RETURN).</summary>
+    public void GeriAl() => GeriAlindi = true;
+
+    private NpgsqlCommand Komut(string sql, IReadOnlyDictionary<string, object?>? p) =>
+        SqlDb.ParametreEkle(new NpgsqlCommand(sql, conn, tx), p);
+
+    public Task<List<Dictionary<string, object?>>> SorguAsync(string sql, IReadOnlyDictionary<string, object?>? p = null) =>
+        SqlDb.SorguAsync(Komut(sql, p), ct);
+
+    public async Task<Dictionary<string, object?>?> TekSatirAsync(string sql, IReadOnlyDictionary<string, object?>? p = null) =>
+        (await SorguAsync(sql, p)) is { Count: > 0 } s ? s[0] : null;
+
+    public Task<T?> TekDegerAsync<T>(string sql, IReadOnlyDictionary<string, object?>? p = null) =>
+        SqlDb.TekDegerAsync<T>(Komut(sql, p), ct);
+
+    public async Task<int> CalistirAsync(string sql, IReadOnlyDictionary<string, object?>? p = null)
+    {
+        await using var cmd = Komut(sql, p);
+        return await cmd.ExecuteNonQueryAsync(ct);
+    }
 }

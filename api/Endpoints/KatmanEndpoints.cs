@@ -32,7 +32,7 @@ public static class KatmanEndpoints
         """;
 
     private const string Rotalar = """
-        SELECT ID, TITLE, RENK, [ROUTE].ToString() AS POINTS FROM routes WHERE USERID = @kullaniciId ORDER BY TITLE
+        SELECT ID, TITLE, RENK, ROUTE AS POINTS FROM routes WHERE USERID = @kullaniciId ORDER BY TITLE
         """;
 
     public static void MapKatman(this IEndpointRouteBuilder app)

@@ -11,19 +11,19 @@ public sealed class SurucuPuanRaporu : IRapor
 {
     // {araclar} yerine yalnızca parametre adları (@a0,@a1,...) yazılır; değerler parametre olarak gider.
     private const string Sorgu = """
-        SELECT surucuAdi(SURUCUID) AS SURUCU, CONVERT(date, TARIHBASLA, 120) AS TARIH,
+        SELECT surucuAdi(SURUCUID) AS SURUCU, (TARIHBASLA)::date AS TARIH,
             (SELECT PLAKA FROM clients WHERE clients.CIHAZID = seferozet.CIHAZID) AS PLAKA,
             SUM(ROLANTISURE) AS ROLANTI_SURE, SUM(IHLALSAY) AS IHLAL_SAY, MAX(HIZMAX) AS MAX_HIZ,
             SUM(MESAFE) / 1000 AS TOPLAM_MESAFE,
-            CONVERT(BIGINT, ROUND(90 - (10 + SUM(ROLANTISURE)) / (0.01 + ((SUM(MESAFE) / 1000) / (SUM(IHLALSAY) + 0.0001))), 0)) AS EKONOMIK_SURUS,
-            CONVERT(BIGINT, ROUND(90 - (10 + SUM(IHLALSAY)) / (0.0001 + ((SUM(MESAFE) / 1000) / (SUM(IHLALSAY) + 0.0001))), 0)) AS GUVENLI_SURUS
+            round((90 - (10 + SUM(ROLANTISURE)) / (0.01 + ((SUM(MESAFE) / 1000) / (SUM(IHLALSAY) + 0.0001))))::numeric, 0)::bigint AS EKONOMIK_SURUS,
+            round((90 - (10 + SUM(IHLALSAY)) / (0.0001 + ((SUM(MESAFE) / 1000) / (SUM(IHLALSAY) + 0.0001))))::numeric, 0)::bigint AS GUVENLI_SURUS
         FROM seferozet
         WHERE CIHAZID IN ({araclar})
             {kimlik}
             AND TARIHBASLA BETWEEN @t1 AND @t2
             AND MESAFE > 0
             AND SURUCUID IN (SELECT KIMLIKID FROM surucukimlik WHERE KIMLIKID = seferozet.SURUCUID)
-        GROUP BY CONVERT(date, TARIHBASLA, 120), SURUCUID, CIHAZID
+        GROUP BY (TARIHBASLA)::date, SURUCUID, CIHAZID
         """;
 
     private const string KimlikHepsi =

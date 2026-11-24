@@ -85,15 +85,15 @@ LANGUAGE sql STABLE AS $$
                    WHERE tarih = eski.getdate()::date AND cihazid = cihaz LIMIT 1), 0) $$;
 
 -- dbo.checkPOI: kullanıcının noktalarından yarıçapı içinde olanın adı "(AD)", yoksa ''.
--- Eski fonksiyon noktayı POINT(enlem boylam) yazıyordu (geography'de sıra boylam enlem); userpoints.POINT da aynı
--- sırayla kaydedilmiş. Aynı (ters) yorum korunur ki sonuç eskisiyle aynı olsun.
+-- Eski fonksiyon noktayı geography POINT(Y X) olarak kuruyordu (geography sırası boylam enlem; Y = enlem ilk sırada),
+-- userpoints.POINT da aynı sırayla (Y X). Aynı (ters) yorum korunur ki mesafe ve sonuç eskisiyle aynı olsun.
+-- POINT yerine X/Y kolonları kullanılır: yeni eklenen noktaların POINT'i yok (eskide hesaplanan kolondu).
 CREATE OR REPLACE FUNCTION eski.checkpoi(kullanici bigint, kx float8, ky float8) RETURNS text
 LANGUAGE sql STABLE AS $$
   SELECT coalesce(upper('(' || (
     SELECT up.title FROM eski.userpoints up
-    CROSS JOIN LATERAL regexp_match(up.point, '\(\s*([-0-9.Ee]+)\s+([-0-9.Ee]+)') p
     WHERE up.layerid IN (SELECT id FROM eski.layers WHERE userid = kullanici)
-      AND eski.mesafe_m(p[1]::float8, p[2]::float8, ky, kx) < up.diameter
+      AND eski.mesafe_m(up.y, up.x, ky, kx) < up.diameter
     LIMIT 1) || ')'), '') $$;
 
 -- dbo.gp_getUserClients: kullanıcının (ya da grubun) alt gruplarıyla birlikte araçları.
