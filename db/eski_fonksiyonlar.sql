@@ -32,6 +32,18 @@ LANGUAGE sql IMMUTABLE AS $$
     power(sin(radians(enlem2 - enlem1) / 2), 2) +
     cos(radians(enlem1)) * cos(radians(enlem2)) * power(sin(radians(boylam2 - boylam1) / 2), 2))) $$;
 
+-- MSSQL ROUND(float, n): float'ın tam ikili değeri yuvarlanır (7.05 aslında 7.0499… → 7.0). PostgreSQL float → numeric
+-- dönüşümü kısa gösterimi (7.05) kullandığı için önce tam değer çıkarılır: 2 ile çarpmak floatta kayıpsızdır.
+CREATE OR REPLACE FUNCTION eski.mssql_round(x float8, basamak int) RETURNS float8
+LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+  n float8 := abs(x); k int := 0;
+BEGIN
+  IF x IS NULL THEN RETURN NULL; END IF;
+  WHILE n <> trunc(n) AND k < 1100 LOOP n := n * 2; k := k + 1; END LOOP;
+  RETURN (sign(x) * round(n::numeric / power(2::numeric, k), basamak))::float8;
+END $$;
+
 -- ---------------------------------------------------------------------------
 -- Eski skaler fonksiyonlar
 -- ---------------------------------------------------------------------------
@@ -127,7 +139,7 @@ BEGIN
     END IF;
     eski_hiz := hiz; eski_kontak := r.kontak;
   END LOOP;
-  RETURN round(sure::numeric, 1)::float8;
+  RETURN eski.mssql_round(sure, 1);
 END $$;
 
 -- dbo.hareketSuresi: kontak açıkken hızın 5 ve üstünde olduğu dönemlerin toplamı (dk, 1 ondalık).
@@ -148,5 +160,5 @@ BEGIN
     END IF;
     eski_hiz := hiz;
   END LOOP;
-  RETURN round(sure::numeric, 1)::float8;
+  RETURN eski.mssql_round(sure, 1);
 END $$;
