@@ -41,12 +41,13 @@ public static class EskiRaporSql
         """;
 
     // reportActivity: kontak açık kayıtlardan ilk/son hareket, azami hız; mesafe (km), ihlal, rölanti/hareket süresi (dk).
+    // mesafe.TARIH gün (date): MSSQL tarih metnini güne çevirip karşılaştırıyordu, burada da gün olarak.
     // Kontak açık kayıt yoksa satır dönmez.
     public const string Aktivite = """
         SELECT CIHAZID, max(TARIH) AS sonhareket, min(TARIH) AS ilkhareket,
                mesafeHesapla(@cihazId::text, @t1::timestamp, @t2::timestamp) / 1000 AS mesafe, max(HIZ) AS maxhiz,
                (SELECT sum(HIZIHLALSAY) FROM mesafe
-                WHERE TARIH BETWEEN @t1::timestamp AND @t2::timestamp AND CIHAZID = @cihazId::text) AS ihlalsay,
+                WHERE TARIH BETWEEN @t1::date AND @t2::date AND CIHAZID = @cihazId::text) AS ihlalsay,
                rolantiSuresi(@cihazId::text, @t1::timestamp, @t2::timestamp) AS ROLANTI_SURE,
                hareketSuresi(@cihazId::text, @t1::timestamp, @t2::timestamp) AS HAREKET_SURE
         FROM konumlar
