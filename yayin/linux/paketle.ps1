@@ -21,7 +21,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Gateway yayinlanamadi.' }
 Get-ChildItem "$cikti\gateway" -Filter 'appsettings.*.json' | Remove-Item -Force
 
 Write-Host '4/4 Kurulum dosyalari...'
-foreach ($f in 'kur.sh', 'karmobil-web.service', 'karmobil-gateway.service', 'karmobil.nginx') {
+foreach ($f in 'kur.sh', 'sertifika.sh', 'karmobil-web.service', 'karmobil-gateway.service', 'karmobil.nginx') {
     # Linux satır sonu (CRLF bash'i bozar)
     $m = [IO.File]::ReadAllText("$PSScriptRoot\$f") -replace "`r`n", "`n"
     [IO.File]::WriteAllText("$cikti\$f", $m, (New-Object Text.UTF8Encoding $false))
