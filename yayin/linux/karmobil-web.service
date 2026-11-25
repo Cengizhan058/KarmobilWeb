@@ -1,0 +1,22 @@
+[Unit]
+Description=Karmobil web (API + arayuz)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=karmobil
+Group=karmobil
+WorkingDirectory=/opt/karmobil/web
+ExecStart=/opt/karmobil/web/Karmobil.Api
+Environment=ASPNETCORE_ENVIRONMENT=Production
+# appsettings.json'daki Urls'i ezer (önekli ASPNETCORE_URLS ezmez). Dışarıya Nginx açar.
+Environment=Urls=http://127.0.0.1:5280
+# Bağlantı ve anahtar: ConnectionStrings__KarmobilPg, Auth__SecretKey (yalnız root okur)
+EnvironmentFile=/etc/karmobil/web.env
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

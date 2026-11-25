@@ -1,0 +1,27 @@
+[Unit]
+Description=Karmobil gateway (cihaz baglantilari 6080 UDP/TCP, izleme 8090)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=karmobil
+Group=karmobil
+WorkingDirectory=/opt/karmobil/gateway
+ExecStart=/opt/karmobil/gateway/Karmobil.Gateway
+Environment=DOTNET_ENVIRONMENT=Production
+Environment=ASPNETCORE_ENVIRONMENT=Production
+# Delphi kapandıktan sonraki çalışma biçimi: cihazlara kendisi yanıt verir, eski tablolar PostgreSQL'de, alarm e-postası açık.
+Environment=Gateway__Kaynak=Aktif
+Environment=Gateway__EskiVeri=Postgres
+Environment=Gateway__AlarmBildirim=true
+Environment=Gateway__AdresHaritasi=/opt/karmobil/gateway/Map/default.map
+# Bağlantı: ConnectionStrings__Postgres (yalnız root okur)
+EnvironmentFile=/etc/karmobil/gateway.env
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

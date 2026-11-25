@@ -60,6 +60,13 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Linux'ta Nginx arkasında: istemci IP'si (yönetici günlükleri) ve https bilgisi (çerez Secure) vekilden gelir.
+// Varsayılan olarak yalnız yerel (127.0.0.1) vekile güvenilir; IIS'te etkisizdir.
+app.UseForwardedHeaders(new Microsoft.AspNetCore.Builder.ForwardedHeadersOptions
+{
+    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
