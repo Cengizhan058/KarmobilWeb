@@ -1,41 +1,48 @@
-# Eski gateway'i kapatma (Delphi → yeni gateway)
+# Geçiş: Windows (Delphi + MSSQL + IIS) → Linux (10.58.27.111, sonra .158)
 
-Yeni gateway 2026-11-09'dan beri pasif (yalnız dinleyerek) çalışıyor; veri, adres ve alarm eskisiyle karşılaştırıldı.
-Kapatma günü yeni gateway 6080 portunu kendisi dinler, cihazlara yanıt ve komut gönderir.
+Hedef: Windows sunucu 10.58.27.158 kapanır, Linux onun IP'sini alır. Güvenlik duvarı/NAT (46.221.44.215 → .158: 80, 443,
+6080 UDP/TCP) ve DNS (takip, m, c.karmobil.com) değişmez. Cihazlar c.karmobil.com:6080'e bağlanmaya devam eder.
+
+Linux'ta hazır (yayin/linux, `sudo bash kur.sh`): web servisi (karmobil-web, 127.0.0.1:5280, Nginx 80 → takip/m.karmobil.com),
+gateway servisi kurulu ama kapalı (karmobil-gateway: Aktif, eski tablolar PostgreSQL, alarm e-postası açık), adres haritası.
 
 ## Önce (bir gün önceden)
-- Sitenin ve gateway'in son paketleri kurulu olmalı. Gateway izleme sayfasında (http://10.58.27.158:8090/api/durum)
-  `alarm.bildirim`, `komutKuyrugu.uyandirilan` alanları görünüyorsa sürüm doğru.
-- Database Mail (`alarmats` profili) kurulu ve açık: `yayin/dbmail-kur.sql`.
+- Son paket kurulu: geliştirme bilgisayarında `yayin\linux\paketle.ps1`, paketi `~/kurulum`'a açıp `sudo bash kur.sh`.
+- `eski_yetki.sql` güncel hali çalıştırılmış (gateway kullanıcısının izinleri).
+- Linux'ta site denenmiş (http, Host takip.karmobil.com): giriş, harita, geçmiş, raporlar.
 
-## Kapatma (sunucu 10.58.27.158, yönetici olarak)
-1. `C:\KarmobilGateway\appsettings.Production.json` içinde `Gateway` bölümü:
-   ```json
-   "Kaynak": "Aktif",
-   "AlarmBildirim": true
-   ```
-2. SQL Server Agent'ta şu işleri devre dışı bırakın (silmeyin, geri dönüş için):
-   - `checkalarms` (alarm kaydı + e-posta/SMS; artık gateway yapıyor, açık kalırsa e-postalar çift gider)
-   - `fix` (fixSK + uyandir; artık gateway 30 dk'da bir yapıyor)
-3. Delphi gateway programını kapatın (6080 portunu bıraksın).
-4. `KarmobilGateway` servisini yeniden başlatın: `Restart-Service KarmobilGateway`.
+## Geçiş gecesi (az trafikli saat; cihaz kesintisi ~5 dk, site ~10 dk)
+Windows sunucuda (yönetici):
+1. IIS'te `yeni.karmobil.com` (takip, 443) ve `m.karmobil.com` sitelerini durdurun (siteye yazma kesilsin).
+Linux'ta (SSH):
+2. Son aktarım (~1 dk): `~/aktarim/calistir.sh fark 2`, `tail -f ~/aktarim/aktarim.log` → "bitti" satırları.
+3. Kimlik sayaçları: `cd ~/eski_sema && sudo -u postgres psql -d karmobil -v ON_ERROR_STOP=1 -q < eski_kimlik.sql && echo BITTI`
+Windows'ta:
+4. Delphi gateway programını ve `KarmobilGateway` servisini durdurun, sunucuyu **kapatın**.
+Linux'ta (VM konsolundan; IP değişince SSH kopar):
+5. `cd ~/kurulum && sudo bash gecis.sh` → IP .158, PostgreSQL dinleme adresi, gateway başlar, Let's Encrypt sertifikası.
 
 ## Kontrol (ilk 10 dakika)
-http://10.58.27.158:8090/api/durum:
-- `kaynak` = "Aktif", `aktif.udp + aktif.tcp` birkaç dakika içinde ~90'a çıkmalı (pasifteki sayı).
-- `veritabani.bekleyen` ≈ 0, `veritabani.hata` boş.
-- `komutKuyrugu.gonderilen` sitede "anlık konum" düğmesine basınca artmalı (test aracı).
-- `alarm.hata` boş. E-posta yalnız sitede alarm alıcısı tanımlı araçlara gider (şu an tanımlı alıcı yok).
-- Sitede haritada araçlar güncelleniyor, geçmiş ve raporlar bugünü gösteriyor.
+- https://takip.karmobil.com açılıyor, giriş yapılıyor (yeni anahtar: herkes bir kez yeniden girer).
+- `curl -s http://127.0.0.1:8090/api/durum`: `kaynak` = "Aktif", `aktif.udp + aktif.tcp` birkaç dakikada ~90'a çıkar,
+  `veritabani.hata` ve `alarm.hata` boş.
+- Haritada araçlar güncelleniyor; test aracında (27 ASY 91) "anlık konum" → `komutKuyrugu.gonderilen` artar.
+- Mobil uygulama: giriş, araçlar, rapor.
+- Günlükler: `journalctl -u karmobil-gateway -f`, `journalctl -u karmobil-web -f`.
 
 ## Geri dönüş
-1. `Kaynak` = "Pasif", `AlarmBildirim` = false; servisi yeniden başlatın.
-2. Delphi gateway'i açın.
-3. `checkalarms` ve `fix` işlerini yeniden etkinleştirin.
+1. Linux: `sudo systemctl disable --now karmobil-gateway`, IP'yi geri alın
+   (`sudo cp /root/00-installer-config.yaml.gecis-oncesi /etc/netplan/00-installer-config.yaml && sudo netplan apply`,
+   postgresql.conf'ta listen_addresses .111).
+2. Windows'u açın; IIS sitelerini ve Delphi'yi başlatın. Aradaki konumlar yalnız PostgreSQL'de kalır.
+
+## Sonra
+- `aktarim` girişi ve MSSQL bağlantı bilgileri silinir; Windows sunucu bir süre kapalı bekletilir.
+- Eski tabloların `eski` şemasından `public`'e alınması ayrı bir gün (kod search_path ile ikisini de bulur).
+- eski.karmobil.com:4443 (eski ASP site) ve 88 portu taşınmadı.
 
 ## Bilinen eksik
-- Cihaz programlama: PZ (hareketliyken gönderim), PM (mesafe), PH (hız limiti) biçimi 2026-11-20'de test aracıyla yakalandı ve eklendi
-  (bayt bayt aynı). PD (dururken gönderim) ve TCP henüz yakalanmadı (son kullanım 2023): gönderilmez, kuyrukta bekler
-  (`komutKuyrugu.bilinmeyen`). Biri gerektiğinde siteden bir kez gönderilirse `/api/giden`'de görülür, eklenir.
-- Motor blokajı (CIKIS4) Traccar'a bağlı cihazlarda dbo.trcRequest ile Traccar üzerinden gider (gateway'den bağımsız). Karmobil
-  cihazında biçimi yakalanmadı; şu an blokaj donanımı tanımlı araç yok (clients.MOTOR 0/1 olan aktif araç bulunursa tekrar bakılmalı).
+- Cihaz programlama: PD (dururken gönderim) ve TCP biçimi yakalanmadı (son kullanım 2023): gönderilmez, kuyrukta bekler
+  (`komutKuyrugu.bilinmeyen`).
+- Motor blokajı (CIKIS4): Karmobil cihazında biçimi yakalanmadı; blokaj donanımı tanımlı araç yok.
+- Sürücü kartı (VI → clients.SOFOR) yeni gateway'de işlenmiyor.
