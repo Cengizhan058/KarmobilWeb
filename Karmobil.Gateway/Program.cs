@@ -39,6 +39,7 @@ if (oynat is null)
 {
     builder.Services.AddSingleton<AktifDinleyici>().AddHostedService(sp => sp.GetRequiredService<AktifDinleyici>());
     builder.Services.AddSingleton<KomutGonderici>().AddHostedService(sp => sp.GetRequiredService<KomutGonderici>());
+    builder.Services.AddSingleton<ClientsEsitleyici>().AddHostedService(sp => sp.GetRequiredService<ClientsEsitleyici>());
 }
 builder.Services.AddSingleton<AlarmIzleyici>();
 if (oynat is null) builder.Services.AddHostedService(sp => sp.GetRequiredService<AlarmIzleyici>());

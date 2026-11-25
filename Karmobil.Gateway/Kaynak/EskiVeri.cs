@@ -66,6 +66,52 @@ public sealed class EskiVeri
         return cmd;
     }
 
+    // ---- clients son durum alanları (yalnız Postgres) ----
+
+    // Eskide Delphi (KONTROLTARIH, IPNO, CONNTYPE, SKBATTERY) ve konumlar tetikleyicisi sk_guncelleee (SK*, CURRENTSPEED,
+    // LASTSTOP, MAXHIZ, MIN/MAXMESAFE, ILKSINYALTARIH, SOFOR) yazıyordu. Geçişten sonra cihaz_durum'dan aktarılır; yönetici
+    // ekranları, raporlar ve eski sorgular bu alanları okur. Konum alanları yalnız konum varsa; mesafe sk_guncelleee gibi
+    // km'ye yuvarlanmış metre. SET ifadeleri satırın eski değerlerini görür (LASTSTOP: hız 5'in üstünden 5'e düştüyse).
+    private const string ClientsEsitleSql = """
+        UPDATE clients c SET
+            KONTROLTARIH = d.sinyal,
+            IPNO = COALESCE(d.ip, c.IPNO),
+            CONNTYPE = COALESCE(d.proto, c.CONNTYPE),
+            SKBATTERY = COALESCE(d.aku, c.SKBATTERY),
+            SKTARIH = COALESCE(d.kt, c.SKTARIH),
+            SKX = COALESCE(d.boylam, c.SKX),
+            SKY = COALESCE(d.enlem, c.SKY),
+            SKYON = COALESCE(d.yon, c.SKYON),
+            CURRENTSPEED = COALESCE(d.hiz, c.CURRENTSPEED),
+            KONTAK = COALESCE(d.kontak, c.KONTAK),
+            SKMESAFE = COALESCE(d.mesafe, c.SKMESAFE),
+            MAXMESAFE = COALESCE(d.mesafe, c.MAXMESAFE),
+            MINMESAFE = CASE WHEN COALESCE(c.MINMESAFE, 0) = 0 THEN COALESCE(d.mesafe, c.MINMESAFE) ELSE c.MINMESAFE END,
+            SKRAPORKODU = COALESCE(d.kod, c.SKRAPORKODU),
+            SKKONUM = COALESCE(d.adres, c.SKKONUM),
+            MAXHIZ = GREATEST(c.MAXHIZ, d.hiz),
+            LASTSTOP = CASE WHEN d.hiz <= 5 AND c.CURRENTSPEED > 5 THEN d.kt ELSE c.LASTSTOP END,
+            ILKSINYALTARIH = CASE WHEN c.ILKSINYALTARIH IS NULL OR c.ILKSINYALTARIH = '2010-01-01' THEN COALESCE(d.kt, c.ILKSINYALTARIH) ELSE c.ILKSINYALTARIH END,
+            SOFOR = CASE WHEN d.kontak = 0 THEN '' ELSE c.SOFOR END
+        FROM (SELECT cihaz_id,
+                     son_sinyal AT TIME ZONE 'Europe/Istanbul' AS sinyal,
+                     host(ip) AS ip, trim(proto) AS proto,
+                     CASE WHEN split_part(aku, '|', 1) ~ '^[0-9]{1,3}$' THEN split_part(aku, '|', 1)::int END AS aku,
+                     konum_tarih AT TIME ZONE 'Europe/Istanbul' AS kt,
+                     enlem, boylam, yon, hiz, kontak::int AS kontak, round(km) * 1000 AS mesafe, son_kod AS kod, adres
+              FROM cihaz_durum) d
+        WHERE c.CIHAZID = d.cihaz_id AND c.KONTROLTARIH IS DISTINCT FROM d.sinyal
+        """;
+
+    /// <summary>cihaz_durum'daki son durumu eski clients satırlarına yazar; güncellenen satır sayısı. MSSQL modunda 0 (Delphi yazıyor).</summary>
+    public async Task<int> ClientsEsitle(CancellationToken ct)
+    {
+        if (_pg is null) return 0;
+        await using var b = await _pg.OpenConnectionAsync(ct);
+        await using var k = Komut(b, ClientsEsitleSql);
+        return await k.ExecuteNonQueryAsync(ct);
+    }
+
     // ---- Komut kuyruğu ----
 
     private const string BekleyenlerSql = """

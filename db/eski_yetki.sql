@@ -10,9 +10,10 @@ GRANT TEMPORARY ON DATABASE karmobil TO web;
 
 -- Gateway kullanıcısı (geçişten sonra Gateway:EskiVeri = Postgres): komut kuyruğu, alarm ayarları ve alıcıları okur;
 -- gönderilen komutu işaretler (tetikleyici cihazkomutlog'a yazar), alarm e-posta günlüğü, SMS kuyruğu ve SMS kredisi.
+-- clients son durum alanlarını cihaz_durum'dan günceller (ClientsEsitleyici).
 GRANT USAGE ON SCHEMA eski TO gateway;
 GRANT SELECT ON ALL TABLES IN SCHEMA eski TO gateway;
-GRANT UPDATE ON eski.cihazkomut, eski.users TO gateway;
+GRANT UPDATE ON eski.cihazkomut, eski.users, eski.clients TO gateway;
 GRANT INSERT ON eski.cihazkomutlog, eski.mailalarmlogs, eski.messageout TO gateway;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA eski TO gateway;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA eski TO gateway;
