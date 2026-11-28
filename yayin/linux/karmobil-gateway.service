@@ -16,6 +16,8 @@ Environment=Gateway__Kaynak=Aktif
 Environment=Gateway__EskiVeri=Postgres
 Environment=Gateway__AlarmBildirim=true
 Environment=Gateway__AdresHaritasi=/opt/karmobil/gateway/Map/default.map
+# UDP yanıtı cihazın geldiği adresten (.158, NAT) çıksın; default route .111 üzerinden olsa da.
+Environment=Gateway__ArayuzIp=10.58.27.158
 # Bağlantı: ConnectionStrings__Postgres (yalnız root okur)
 EnvironmentFile=/etc/karmobil/gateway.env
 Restart=always
