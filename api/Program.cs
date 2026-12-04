@@ -36,7 +36,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             OnMessageReceived = c =>
             {
                 if (string.IsNullOrEmpty(c.Token) && c.Request.Path.StartsWithSegments("/data") &&
-                    c.Request.Cookies.TryGetValue(MobilUyumEndpoints.Cerez, out var cerez))
+                    MobilUyumEndpoints.CerezOku(c.Request) is { } cerez)
                     c.Token = cerez;
                 return Task.CompletedTask;
             },

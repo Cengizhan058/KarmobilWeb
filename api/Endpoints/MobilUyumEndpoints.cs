@@ -55,7 +55,7 @@ public static class MobilUyumEndpoints
         // Android'de istemci yalnız son cevabın başlıklarını görüyor: gelen oturum çerezi bu cevapta da yazılır.
         grup.MapGet("/index.asp", (HttpContext http, IWebHostEnvironment ortam, AuthKey anahtar) =>
         {
-            if (http.Request.Cookies.TryGetValue(Cerez, out var token) && !string.IsNullOrEmpty(token)) CerezYaz(http, token, anahtar);
+            if (CerezOku(http.Request) is { } token) CerezYaz(http, token, anahtar);
             var arayuz = Path.Combine(ortam.ContentRootPath, "wwwroot", "index.html");
             return File.Exists(arayuz)
                 ? Results.File(arayuz, "text/html; charset=utf-8")
@@ -231,6 +231,16 @@ public static class MobilUyumEndpoints
             sb.Append("</rows>");
             return Results.Content(sb.ToString(), "text/xml; charset=utf-8");
         });
+    }
+
+    /// <summary>
+    /// Oturum çerezini ham başlıktan okur. iOS'taki mağaza sürümü (1.1) sistemin gönderdiği çerezle elle eklediğini
+    /// tek Cookie başlığında virgülle birleştiriyor; standart ayrıştırıcı bunu tanımıyor. JWT virgül içermez.
+    /// </summary>
+    internal static string? CerezOku(HttpRequest istek)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(istek.Headers.Cookie.ToString(), $@"(?:^|[;,])\s*{Cerez}=([^;,\s]+)");
+        return m.Success ? m.Groups[1].Value : null;
     }
 
     private static void CerezYaz(HttpContext http, string token, AuthKey anahtar) =>
