@@ -1,21 +1,15 @@
 -- TCP cihazlarının 2026-11-25 geçişinden sonra 17 haneli kimlikle yazılan verisini cihaz numarasına (clients.CIHAZID,
 -- kimliğin 6.-15. haneleri) taşır. Gateway düzeltmesi (CihazKimligi) yayınlandıktan SONRA bir kez çalıştırılır:
 --   sudo -u postgres psql -d karmobil -v ON_ERROR_STOP=1 -f tcp_kimlik_duzelt.sql
--- Yeniden çalıştırılabilir (ikinci seferde taşınacak satır kalmaz).
+-- Yeniden çalıştırılabilir (ikinci seferde taşınacak satır kalmaz). 2026-12-07 çalıştırıldı.
 \set gecis '\'2026-11-25 20:24:43+03\''
 BEGIN;
 
--- 1) Konumlar: her cihazın eski (Delphi) satırlarının son tarihinden sonraki uzun kimlikli satırlar.
---    Öncesi, geçişten önce pasif dinlemeyle yazılmış kopyalar: taşınmaz (geçmişte iki kez görünmesin).
-WITH sinir AS (
-    SELECT u.cihaz_id AS uzun, substr(u.cihaz_id, 6, 10) AS kisa,
-           coalesce((SELECT max(s.tarih) FROM konum s
-                     WHERE s.cihaz_id = substr(u.cihaz_id, 6, 10) AND s.alindi < :gecis), '-infinity') AS son
-    FROM (SELECT DISTINCT cihaz_id FROM konum WHERE cihaz_id ~ '^[0-9]{17}$') u
-)
-UPDATE konum k SET cihaz_id = sinir.kisa
-FROM sinir
-WHERE k.cihaz_id = sinir.uzun AND k.tarih > sinir.son;
+-- 1) Konumlar: geçişten sonra alınan (yeni gateway'in yazdığı) uzun kimlikli satırlar. Geçişten önce alınanlar
+--    pasif dinlemenin kopyaları (Delphi aynı konumları cihaz numarasıyla yazmıştı): taşınmaz, geçmişte iki kez görünmesin.
+--    Cihazın hafızasından sonradan gönderdiği eski tarihli konumlar da (alındı > geçiş) taşınır.
+UPDATE konum SET cihaz_id = substr(cihaz_id, 6, 10)
+WHERE cihaz_id ~ '^[0-9]{17}$' AND alindi > :gecis;
 
 -- 2) Son durum: uzun kimlikli satır cihaz numarasına (daha yeniyse) aktarılır, sonra silinir.
 INSERT INTO cihaz_durum (cihaz_id, son_sinyal, proto, ip, port, son_kod, konum_tarih, enlem, boylam, yon, hiz, kontak,
@@ -30,6 +24,11 @@ ON CONFLICT (cihaz_id) DO UPDATE SET
     aku = excluded.aku, guncellendi = excluded.guncellendi, adres = excluded.adres
 WHERE cihaz_durum.son_sinyal < excluded.son_sinyal;
 DELETE FROM cihaz_durum WHERE cihaz_id ~ '^[0-9]{17}$';
+-- Gateway yeniden başlayınca yalnız VC gelen cihazlarda son_sinyal yeni, konum eski kalıyordu: konum alanları son konumdan.
+UPDATE cihaz_durum d SET konum_tarih = k.tarih, enlem = k.enlem, boylam = k.boylam, hiz = k.hiz, yon = k.yon,
+       kontak = k.kontak, km = coalesce(k.km, d.km), uydu = coalesce(k.uydu, d.uydu), adres = coalesce(k.adres, d.adres)
+FROM (SELECT DISTINCT ON (cihaz_id) * FROM konum WHERE tarih > :gecis ORDER BY cihaz_id, tarih DESC) k
+WHERE d.cihaz_id = k.cihaz_id AND (d.konum_tarih IS NULL OR k.tarih > d.konum_tarih);
 
 -- 3) Alarmlar (geçişten sonra TCP için üretilmişse).
 UPDATE alarm SET cihaz_id = substr(cihaz_id, 6, 10) WHERE cihaz_id ~ '^[0-9]{17}$';

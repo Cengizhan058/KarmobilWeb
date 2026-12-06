@@ -92,13 +92,16 @@ public sealed class EskiVeri
             MAXHIZ = GREATEST(c.MAXHIZ, d.hiz),
             LASTSTOP = CASE WHEN d.hiz <= 5 AND c.CURRENTSPEED > 5 THEN d.kt ELSE c.LASTSTOP END,
             ILKSINYALTARIH = CASE WHEN c.ILKSINYALTARIH IS NULL OR c.ILKSINYALTARIH = '2010-01-01' THEN COALESCE(d.kt, c.ILKSINYALTARIH) ELSE c.ILKSINYALTARIH END,
-            SOFOR = CASE WHEN d.kontak = 0 THEN '' ELSE c.SOFOR END
+            SOFOR = CASE WHEN d.kontak = 0 THEN '' ELSE c.SOFOR END,
+            -- Delphi'nin bıraktığı GPS hatası (mobilde pembe simge) geçerli konum gelince temizlenir: konum satırı yalnız
+            -- koordinatlı pakette yazılır; 4+ uydu = düzgün fix. Hata koymak (anten vb.) yeni gateway'de yok.
+            GPSHATA = CASE WHEN d.uydu >= 4 THEN '0' ELSE c.GPSHATA END
         FROM (SELECT cihaz_id,
                      son_sinyal AT TIME ZONE 'Europe/Istanbul' AS sinyal,
                      host(ip) AS ip, trim(proto) AS proto,
                      CASE WHEN split_part(aku, '|', 1) ~ '^[0-9]{1,3}$' THEN split_part(aku, '|', 1)::int END AS aku,
                      konum_tarih AT TIME ZONE 'Europe/Istanbul' AS kt,
-                     enlem, boylam, yon, hiz, kontak::int AS kontak, round(km) * 1000 AS mesafe, son_kod AS kod, adres
+                     enlem, boylam, yon, hiz, kontak::int AS kontak, round(km) * 1000 AS mesafe, son_kod AS kod, adres, uydu
               FROM cihaz_durum) d
         WHERE c.CIHAZID = d.cihaz_id AND c.KONTROLTARIH IS DISTINCT FROM d.sinyal
         """;
