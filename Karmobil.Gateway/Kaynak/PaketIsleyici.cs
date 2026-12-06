@@ -100,7 +100,10 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
     public void Isle(Paket paket, DateTime alindiUtc, string proto, IPAddress ip, int port)
     {
         Interlocked.Increment(ref _paket);
-        var g = new GelenPaket(paket, alindiUtc, proto, ip, port);
+        // Veritabanına cihaz numarasıyla yazılır (TCP'nin 17 haneli kimliği → clients.CIHAZID); bellekteki son
+        // konum/kontak ve oturumlar ham kimlikle kalır (uyandırma SK'si cihaza eskisi gibi ham kimlikle gider).
+        var kayitId = CihazKimligi.Kayit(paket.CihazId);
+        var g = new GelenPaket(kayitId == paket.CihazId ? paket : paket with { CihazId = kayitId }, alindiUtc, proto, ip, port);
         izleyici.Kaydet(g);
         depo.Ekle(g);
 
@@ -111,7 +114,7 @@ public sealed class PaketIsleyici(PgDepo depo, Izleme.Izleyici izleyici, ILogger
             _sonKontak[paket.CihazId] = k.Kontak;
             if (!KontakSuzgeci.Suzulur(paket.Kod, k.Kontak, once)) SonKonumEkle(paket.CihazId, k);
         }
-        else if (paket.AtTuret(_sonKonum.GetValueOrDefault(paket.CihazId), alindiUtc) is { } turetilen)
-            depo.Ekle(g with { Paket = turetilen });
+        else if (paket.AtTuret(_sonKonum.GetValueOrDefault(paket.CihazId) ?? _sonKonum.GetValueOrDefault(kayitId), alindiUtc) is { } turetilen)
+            depo.Ekle(g with { Paket = turetilen with { CihazId = kayitId } });
     }
 }
